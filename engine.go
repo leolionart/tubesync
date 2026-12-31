@@ -270,6 +270,8 @@ func (e *Engine) apply(p *Playlist, listing Listing) error {
 			}
 			if file, size, found := index.find(p.Folder, entry.ID); found {
 				t.Status, t.File, t.Size, t.Error = statusDone, file, size, ""
+			} else if e.reuse(&t, library) {
+				// another playlist has it
 			} else if gone {
 				t.Status = statusUnavailable
 			} else if t.Status != statusFailed {
@@ -435,7 +437,7 @@ func (e *Engine) fetch(ctx context.Context, p Playlist, t *Track, report func(fu
 	if err != nil {
 		return false, err
 	}
-	if e.markDuplicate(t, library) {
+	if e.reuse(t, library) || e.markDuplicate(t, library) {
 		return false, nil
 	}
 	return true, e.download(ctx, p, t, report)
@@ -490,7 +492,7 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 	if err != nil {
 		return err
 	}
-	relative := filepath.Join(p.Folder, name)
+	relative := e.freeName(filepath.Join(p.Folder, name), t.VideoID)
 	final := filepath.Join(e.downloads, relative)
 	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
 		return err
@@ -510,6 +512,24 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 	t.Status, t.File, t.Size, t.Error = statusDone, relative, stat.Size(), ""
 	t.DownloadedAt, t.RetryAt, t.Attempts = time.Now().Unix(), 0, 0
 	return nil
+}
+
+// freeName adds the video ID when the name is taken by another song, which
+// happens with templates that have no {key}.
+func (e *Engine) freeName(relative, videoID string) string {
+	dir, base := filepath.Split(relative)
+	if strings.Contains(base, videoID) {
+		return relative
+	}
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+	if stem == "" { // a title without any letter the naming keeps
+		return dir + videoID + ext
+	}
+	if _, err := os.Stat(filepath.Join(e.downloads, relative)); errors.Is(err, fs.ErrNotExist) {
+		return relative
+	}
+	return dir + stem + "_" + videoID + ext
 }
 
 func uploadTime(m Meta) time.Time {

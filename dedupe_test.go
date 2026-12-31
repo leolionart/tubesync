@@ -114,3 +114,51 @@ func TestDuplicateComesBackWhenTheSettingIsOff(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// templates without {key}, as imported from TubeSync
+func TestTitleOnlyTemplate(t *testing.T) {
+	e := testEngine(t)
+	options := defaultOptions()
+	options.Template, options.LegacyNames = "{title}.{ext}", true
+	if err := validateOptions(&options); err != nil {
+		t.Fatal(err)
+	}
+	// the fake yt-dlp gives every video one title; the durations differ
+	listing(t, `{"title":"x","entries":[
+		{"id":"firstsong01","title":"Bài Hát & Tôi","duration":100},
+		{"id":"secondsong1","title":"Bài Hát & Tôi","duration":200}]}`)
+	var ids []int64
+	for _, key := range []string{"PL1", "PL2"} {
+		p := Playlist{Key: key, Name: key, Options: options}
+		if err := e.store.AddPlaylist(&p); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Scan(t.Context(), p.ID); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, p.ID)
+	}
+	for e.next() {
+	}
+	files := map[int64]map[string]bool{}
+	tracks, err := e.store.Tracks("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, track := range tracks {
+		if track.Status != statusDone {
+			t.Fatalf("%+v", track)
+		}
+		if files[track.PlaylistID] == nil {
+			files[track.PlaylistID] = map[string]bool{}
+		}
+		files[track.PlaylistID][track.File] = true
+	}
+	// two songs with one title keep a file each, shared by both playlists
+	if len(files[ids[0]]) != 2 || len(files[ids[1]]) != 2 || audioFiles(e) != 2 {
+		t.Fatalf("%v, %d on disk", files, audioFiles(e))
+	}
+	if got := e.freeName("audio/x/.ogg", "abc"); got != "audio/x/abc.ogg" {
+		t.Error(got)
+	}
+}

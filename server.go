@@ -71,8 +71,8 @@ func validateOptions(o *Options) error {
 	if _, err := fileName(o.Template, nameFields{Source: "a", Title: "a", VideoID: "a", Uploader: "a", PlaylistTitle: "a", Order: 1}); err != nil {
 		return err
 	}
-	if !strings.Contains(o.Template, "{key}") {
-		return errors.New("mẫu tên file phải có {key} để nhận ra bài đã tải")
+	if !strings.Contains(o.Template, "{key}") && !strings.Contains(o.Template, "{title") {
+		return errors.New("mẫu tên file phải có {title} hoặc {key}")
 	}
 	if o.FilterText != "" {
 		if _, err := regexp.Compile(o.FilterText); err != nil {

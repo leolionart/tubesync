@@ -1,7 +1,7 @@
 package main
 
-// Keeps one copy of a song. The same video in several playlists is found by its
-// ID in the file names; this is about the same song uploaded as different videos.
+// Keeps one copy of a song: the same video in several playlists, and the same
+// song uploaded as different videos.
 
 import (
 	"os"
@@ -50,6 +50,22 @@ func (e *Engine) SkipSimilar() bool { return e.store.Setting("skipSimilar", "1")
 // downloaded lists the songs which may be the original of a duplicate.
 func (e *Engine) downloaded() ([]Track, error) {
 	return e.store.Tracks(`WHERE status=? AND file<>''`, statusDone)
+}
+
+// reuse points t at the file another playlist has for the same video. File names
+// do not always contain the video ID, so the database is asked.
+func (e *Engine) reuse(t *Track, library []Track) bool {
+	for _, other := range library {
+		if other.VideoID != t.VideoID || other.ID == t.ID {
+			continue
+		}
+		if stat, err := os.Stat(filepath.Join(e.downloads, other.File)); err == nil && stat.Size() > 0 {
+			t.Status, t.File, t.Size, t.Error, t.RetryAt = statusDone, other.File, stat.Size(), "", 0
+			t.Meta = other.Meta
+			return true
+		}
+	}
+	return false
 }
 
 // markDuplicate sets t aside when the library already has its song.
