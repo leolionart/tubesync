@@ -1,8 +1,8 @@
 .git
-.gitignore
 .github
-.gitattributes
-README.md
-tubesync/media
-tubesync/tubesync/downloads
-db.sqlite3
+data
+music
+tubesync-config
+.env
+frontend/node_modules
+web/dist

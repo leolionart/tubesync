@@ -3,9 +3,7 @@ name: yt-playlist-sync image
 on:
   push:
     branches: [main]
-    paths: ['yt-playlist-sync/**', '.github/workflows/yt-playlist-sync.yml']
   pull_request:
-    paths: ['yt-playlist-sync/**', '.github/workflows/yt-playlist-sync.yml']
   workflow_dispatch:
   schedule:
     # weekly, to ship the newest yt-dlp as YouTube changes
@@ -25,7 +23,7 @@ jobs:
       - name: Build linux/amd64 and run the tests
         uses: docker/build-push-action@v7
         with:
-          context: yt-playlist-sync
+          context: .
           platforms: linux/amd64
           load: true
           tags: yt-playlist-sync:test
@@ -64,7 +62,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
-          context: yt-playlist-sync
+          context: .
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

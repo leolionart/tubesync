@@ -1,5 +1,0 @@
-#!/command/with-contenv bash
-
-cd /
-
-exec /usr/bin/openresty -c /etc/nginx/nginx.conf -e stderr

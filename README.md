@@ -1,354 +1,98 @@
-# TubeSync
+# yt-playlist-sync
 
-TubeSync is a PVR (personal video recorder) for YouTube. Or, like Sonarr but for
-YouTube (with a built-in download client). It is designed to synchronize channels and
-playlists from YouTube to local directories and update your media server once media is
-downloaded.
+Tải nhạc (chỉ audio) từ playlist YouTube về ổ cứng, định kỳ, có giao diện web
+xem đang tải đến đâu. Một binary Go + `yt-dlp` + `ffmpeg`, chạy bằng docker compose.
 
-If you want to watch YouTube videos in particular quality or settings from your local
-media server, then TubeSync is for you. Internally, TubeSync is a web interface wrapper
-on `yt-dlp` and `ffmpeg` with a task scheduler.
+- Quét theo lịch hoặc bấm **Đồng bộ**; chỉ tải bài chưa có.
+- Tiến độ trực tiếp, danh sách lỗi, thử lại, bỏ qua từng bài.
+- Nhúng tag và ảnh bìa vào file; lưu kèm `.jpg`, `cover.jpg`, tuỳ chọn `.nfo` và `.info.json`.
+- Cắt đoạn quảng cáo, intro... bằng SponsorBlock.
+- Tiếp quản dữ liệu TubeSync cũ, **không tải lại** những bài đã có.
+- Không bao giờ tự xoá nhạc. Bài bị gỡ khỏi playlist vẫn được giữ.
 
-There are several other web interfaces to YouTube and `yt-dlp` all with varying
-features and implementations. TubeSync's largest difference is full PVR experience of
-updating media servers and better selection of media formats. Additionally, to be as
-hands-free as possible, TubeSync has gradual retrying of failures with back-off timers
-so media which fails to download will be retried for an extended period making it,
-hopefully, quite reliable.
-
-
-# Latest container image
-
-```yaml
-ghcr.io/meeb/tubesync:latest
-```
-
-# Screenshots
-
-<details>
-<summary>Click to expand screenshots</summary>
-
-### Desktop
-
-#### Dashboard
-![TubeSync Dashboard](docs/desktop/dashboard.png)
-
-#### Sources overview
-![TubeSync sources overview](docs/desktop/sources.png)
-
-#### Source details
-![TubeSync source details](docs/desktop/source-details.png)
-
-#### Media overview
-![TubeSync media overview](docs/desktop/media.png)
-
-#### Media details
-![TubeSync media-details](docs/desktop/media-details.png)
-
-#### Services
-![TubeSync Services](docs/desktop/services.png)
-
-#### Tasks
-![TubeSync Tasks](docs/desktop/tasks.png)
-
-#### Media Servers overview
-![TubeSync Media Servers](docs/desktop/media-servers.png)
-
-### Mobile
-
-#### Dashboard
-![TubeSync Dashboard](docs/mobile/dashboard.png)
-
-#### Sources overview
-![TubeSync sources overview](docs/mobile/sources.png)
-
-#### Source details
-![TubeSync source details](docs/mobile/source-details.png)
-
-#### Media overview
-![TubeSync media overview](docs/mobile/media.png)
-
-#### Media details
-![TubeSync media-details](docs/mobile/media-details.png)
-
-#### Services
-![TubeSync Services](docs/mobile/services.png)
-
-#### Tasks
-![TubeSync Tasks](docs/mobile/tasks.png)
-
-#### Media Servers overview
-![TubeSync Media Servers](docs/mobile/media-servers.png)
-
-</details>
-
-
-# Requirements
-
-For the easiest installation, you will need an environment to run containers such as
-Docker or Podman. You will also need as much space as you want to allocate to
-downloaded media and thumbnails. If you download a lot of media at high resolutions
-this can be very large.
-
-
-# What to expect
-
-Once running, TubeSync will download media to a specified directory. Inside this
-directory will be a `video` and `audio` subdirectories. All media which only has an
-audio stream (such as music) will download to the `audio` directory. All media with a
-video stream will be downloaded to the `video` directory. All administration of
-TubeSync is performed via a web interface. You can optionally add a media server,
-currently only Jellyfin or Plex, to complete the PVR experience.
-
-
-# Installation
-
-TubeSync is designed to be run in a container, such as via Docker or Podman. It also
-works in a Docker Compose stack. `amd64` (most desktop PCs and servers) and `arm64`
-(modern ARM computers, such as the Raspberry Pi 3 or later) are supported.
-
-Example (with Docker on *nix):
-
-First find the user ID and group ID you want to run TubeSync as, if you're not
-sure what this is it's probably your current user ID and group ID:
+## Cài đặt
 
 ```bash
-$ id
-# Example output, in this example, user ID = 1000, group ID = 1000
-# id uid=1000(username) gid=1000(username) groups=1000(username),129(docker)
+cp .env.example .env    # điền APP_PASSWORD, PUID, PGID, MUSIC_DIR
+docker compose up -d
 ```
 
-You can find your local timezone name here:
+Mở `http://<máy chủ>:8080`.
 
-https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
-
-If unset, `TZ` defaults to `UTC`.
-
-Next, create the directories you're going to use for config data and downloads:
+Image nằm trên GHCR. Nếu package đang để private, đăng nhập một lần trên máy chủ
+bằng token có quyền `read:packages`:
 
 ```bash
-$ mkdir /some/directory/tubesync-config
-$ mkdir /some/directory/tubesync-downloads
+docker login ghcr.io -u <tài khoản GitHub>
 ```
 
-Finally, download and run the container:
+| Biến | Ý nghĩa |
+| --- | --- |
+| `MUSIC_DIR` | Thư mục nhạc trên máy chủ (chứa `audio/`) |
+| `PUID`, `PGID` | Chủ sở hữu file nhạc (`id` trên máy chủ) |
+| `APP_USER`, `APP_PASSWORD` | Đăng nhập giao diện |
+| `DOWNLOAD_DELAY_SECONDS` | Nghỉ giữa hai bài (mặc định 10) |
+| `TUBESYNC_CONFIG_DIR` | Thư mục `/config` của TubeSync cũ, chỉ cần khi nhập |
+
+## Chuyển từ TubeSync
+
+Chỉ hỗ trợ TubeSync dùng **SQLite** (mặc định, file `db.sqlite3`).
+
+1. Sao lưu thư mục config và thư mục nhạc.
+2. Dừng TubeSync: `docker compose stop tubesync`. Không chạy song song hai app.
+3. Trong `.env`: `MUSIC_DIR` là thư mục TubeSync đang gắn vào `/downloads`,
+   `TUBESYNC_CONFIG_DIR` là thư mục đang gắn vào `/config`.
+   Dùng cùng `PUID`/`PGID` với TubeSync.
+4. `docker compose up -d`, mở giao diện, bấm **Nhập từ TubeSync**.
+5. Xem trước: cột **Thiếu file** phải bằng 0. Nếu không, `MUSIC_DIR` đang sai.
+6. Bấm **Nhập dữ liệu**. App tự chuyển sang tạm dừng.
+7. Bấm **Đồng bộ tất cả**, chờ quét xong, xem số bài **chờ tải**. Số này chỉ nên
+   gồm bài mới và bài TubeSync chưa tải.
+8. Bấm **Tiếp tục tải**.
+
+Database cũ được gắn chỉ đọc và app làm việc trên bản sao.
+
+### Giữ lại gì
+
+- Cấu trúc thư mục và tên file: bài mới đặt tên giống TubeSync, nằm cạnh bài cũ.
+- Cài đặt từng nguồn: codec, mẫu tên file, lịch quét, lọc theo tên/độ dài/ngày, SponsorBlock.
+- Trạng thái từng bài: đã tải, đã bỏ qua, đang chờ.
+- Metadata: tiêu đề, người đăng, ngày đăng, mô tả, thể loại.
+
+### Bổ sung cover cho nhạc cũ
+
+TubeSync mặc định không nhúng tag và ảnh bìa vào file. Nút **Bổ sung cover** ghi
+thêm phần còn thiếu vào file cũ (không tải lại audio, không ghi đè tag đã có) và
+thay ảnh `.jpg` nhỏ bằng ảnh cỡ đầy đủ. Thao tác này **sửa file nhạc**, hãy sao
+lưu trước.
+
+### Không chuyển sang
+
+- Tự xoá bài cũ hoặc bài bị gỡ khỏi playlist.
+- Nguồn video, đồng bộ Plex/Jellyfin.
+- Database MariaDB/PostgreSQL.
+- Cookie: tải lên lại trong phần cài đặt của giao diện.
+
+## Khi YouTube chặn
+
+- Cập nhật image (workflow build lại hằng tuần với `yt-dlp` mới nhất):
+  `docker compose pull && docker compose up -d`
+- "Sign in to confirm you're not a bot": tải cookie lên trong giao diện, hoặc bật
+  dịch vụ PO token trong `.env`:
+
+  ```
+  COMPOSE_PROFILES=pot
+  POT_BASE_URL=http://pot:4416
+  ```
+
+## Phát triển
 
 ```bash
-# Pull image
-$ docker pull ghcr.io/meeb/tubesync:latest
-# Start the container using your user ID and group ID
-$ docker run \
-  -d \
-  --name tubesync \
-  -e PUID=1000 \
-  -e PGID=1000 \
-  -e TZ=Europe/London \
-  -v /some/directory/tubesync-config:/config \
-  -v /some/directory/tubesync-downloads:/downloads \
-  -p 4848:4848 \
-  --stop-timeout 1800 \
-  ghcr.io/meeb/tubesync:latest
+docker build -t yt-playlist-sync:local .   # build giao diện, go vet, go test
+IMAGE=yt-playlist-sync:local docker compose up -d
 ```
 
-Once running, open `http://localhost:4848` in your browser and you should see the
-TubeSync dashboard. If you do, you can proceed to adding some sources (YouTube channels
-and playlists). If not, check `docker logs tubesync` to see what errors might be
-occurring, typical ones are file permission issues.
+`testdata/tubesync.*` do chính TubeSync sinh ra (`scripts/tubesync_fixture.py`),
+dùng để kiểm tra việc nhập dữ liệu và đặt tên file khớp từng byte.
 
-Alternatively, for Docker Compose, you can use something like:
-
-```yml
-services:
-  tubesync:
-    image: ghcr.io/meeb/tubesync:latest
-    container_name: tubesync
-    restart: unless-stopped
-    stop_grace_period: 30m
-    ports:
-      - 4848:4848
-    volumes:
-      - /some/directory/tubesync-config:/config
-      - /some/directory/tubesync-downloads:/downloads
-    environment:
-      - TZ=Europe/London
-      - PUID=1000
-      - PGID=1000
-```
-
-> [!IMPORTANT]
-> If the `/downloads` directory is mounted from a [Samba volume](https://docs.docker.com/engine/storage/volumes/#create-cifssamba-volumes), be sure to also supply the `uid` and `gid` mount parameters in the driver options.
-> These must be matched to the `PUID` and `PGID` values, which were specified as environment variables.
-> 
-> Matching these user and group ID numbers prevents issues when executing file actions, such as writing metadata. See [this issue](https://github.com/meeb/tubesync/issues/616#issuecomment-2593458282) for details.
-
-## Optional authentication
-
-You can enable basic HTTP authentication by setting the `HTTP_USER` and `HTTP_PASS`
-environment variables. See the [environment variables reference](https://github.com/meeb/tubesync/wiki/Environment-Variables#authentication)
-for details.
-
-You can also sign in with an OpenID Connect provider, such as Authelia, Authentik or
-Pocket ID. See the [OpenID Connect guide](https://github.com/meeb/tubesync/wiki/OpenID-Connect)
-for details.
-
-
-# Updating
-
-To update, you can just pull a new version of the container image as they are released.
-
-```bash
-$ docker pull ghcr.io/meeb/tubesync:v[number]
-```
-
-Back-end updates such as database migrations should be automatic.
-
-> [!IMPORTANT]
-> `MariaDB` was not automatically upgraded for `UUID` column types.
-> To see what changes are needed, you can run:
-> ```bash
-> docker exec -it tubesync python3 /app/manage.py fix-mariadb --dry-run --uuid-columns
-> ```
-> Removing the `--dry-run` will attempt to execute those statements using the configured database connection.
-
-
-# Moving, backing up, etc.
-
-TubeSync, when running in its default container, stores thumbnails, cache and its
-SQLite database into the `/config` directory and wherever you've mapped that to on your
-file system. Just copying or moving this directory and making sure the permissions are
-correct is sufficient to move, back up or migrate your TubeSync install.
-
-
-# Using TubeSync
-
-### 1. Add some sources
-
-Pick your favourite YouTube channels or playlists, pop over to the "sources" tab, click
-whichever add button suits you, enter the URL and validate it. This process extracts
-the key information from the URL and makes sure it's a valid URL. This is the channel
-name for YouTube channels and the playlist ID for YouTube playlists.
-
-You will then be presented with the initial add a source form where you can select
-all the features you want, such as how often you want to index your source and the
-quality of the media you want to download. Once happy, click "add source".
-
-
-### 2. Wait
-
-That's about it. All other actions are automatic and performed on timers by scheduled
-tasks. You can see what your TubeSync instance is doing on the "tasks" tab.
-
-As media is indexed and downloaded it will appear in the "media" tab.
-
-
-### 3. Media Server updating
-
-Currently TubeSync supports Plex and Jellyfin as media servers. You can add your local Jellyfin or Plex server
-under the "media servers" tab.
-
-
-# Logging and debugging
-
-Moved to the [wiki](https://github.com/meeb/tubesync/wiki/Logging-and-debugging#logging-and-debugging).
-
-
-# Advanced usage guides
-
-Moved to the [wiki](https://github.com/meeb/tubesync/wiki/Advanced-usage-guides#advanced-usage-guides).
-
-
-# Warnings
-
-### 1. Index frequency
-
-It's a good idea to add sources with as long of an index frequency as possible. This is
-the duration between indexes of the source. An index is when TubeSync checks to see
-what videos available on a channel or playlist to find new media. Try and keep this as
-long as possible, up to 24 hours.
-
-
-### 2. Indexing massive channels
-
-If you add a massive channel (one with several thousand videos) to TubeSync and choose "index
-every hour" or a similarly short interval; it's entirely possible that your TubeSync install may
-spend its entire time indexing the channel, over and over again, without
-downloading any media. Check your tasks for the status of your TubeSync install.
-
-**Be nice.** It's entirely possible that your IP address could get throttled and/or banned, by the
-source, if you try to crawl extremely large amounts quickly. **Try to be polite
-with the smallest amount of indexing and concurrent downloads possible for your needs.**
-
-
-# FAQ
-
-Moved to the [wiki](https://github.com/meeb/tubesync/wiki/Frequently-Asked-Questions#faq).
-
-
-# Advanced configuration
-
-There are a number of other environment variables you can set. These are, mostly,
-**NOT** required to be set in the default container installation, they are really only
-useful if you are manually installing TubeSync in some other environment. These are:
-
-| Name                         | What                                                          | Example                                                                       |
-| ---------------------------- | ------------------------------------------------------------- |-------------------------------------------------------------------------------|
-| DJANGO_SECRET_KEY            | Django's SECRET_KEY                                           | YJySXnQLB7UVZw2dXKDWxI5lEZaImK6l                   |
-| DJANGO_URL_PREFIX            | Run TubeSync in a sub-URL on the web server                   | /somepath/                                                                    |
-| TUBESYNC_DEBUG               | Enable debugging                                              | True                                                                          |
-| TUBESYNC_HOSTS               | Django's ALLOWED_HOSTS, defaults to `*`                       | tubesync.example.com,otherhost.com                 |
-| TUBESYNC_RESET_DOWNLOAD_DIR  | Toggle resetting `/downloads` permissions, defaults to True   | True                                                                          |
-| TUBESYNC_VIDEO_HEIGHT_CUTOFF | Smallest video height in pixels permitted to download         | 240                                                                           |
-| TUBESYNC_RENAME_SOURCES      | Rename media files from selected sources                      | Source1_directory,Source2_directory                |
-| TUBESYNC_RENAME_ALL_SOURCES  | Rename media files from all sources                           | True                                                                          |
-| TUBESYNC_DIRECTORY_PREFIX    | Enable `video` and `audio` directory prefixes in `/downloads` | True                                                                          |
-| TUBESYNC_SHRINK_NEW          | Filter unneeded information from newly retrieved metadata     | True                                                                          |
-| TUBESYNC_SHRINK_OLD          | Filter unneeded information from metadata loaded from the database | True                                                                     |
-| TUBESYNC_SAVE_MEDIA_AFTER_BULK_ACTION | Queue a `save_media` task per item changed by an admin bulk action | True                                                |
-| GUNICORN_WORKERS             | Number of `gunicorn` (web request) workers to spawn           | 3                                                                             |
-| LISTEN_HOST                  | IP address for `gunicorn` to listen on                        | 127.0.0.1                                                                     |
-| LISTEN_PORT                  | Port number for `gunicorn` to listen on                       | 8080                                                                          |
-| HTTP_USER                    | Sets the username for HTTP basic authentication               | some-username                                                                 |
-| HTTP_PASS                    | Sets the password for HTTP basic authentication               | some-secure-password                                                          |
-| DATABASE_CONNECTION          | Optional external database connection details                 | postgresql://user:pass@host:port/database          |
-
-
-# Manual, non-containerised, installation
-
-As a relatively normal Django app you can run TubeSync without the container. Beyond
-following this rough guide, you are on your own and should be knowledgeable about
-installing and running WSGI-based Python web applications before attempting this.
-
-1. Clone or download this repo
-2. Make sure you're running a modern version of Python (>=3.12) and have Pipenv
-   installed
-3. Set up the environment with `pipenv install`
-4. Copy `tubesync/tubesync/local_settings.py.example` to
-   `tubesync/tubesync/local_settings.py` and edit it as appropriate
-5. From the repository root, run migrations with
-   `pipenv run python tubesync/manage.py migrate`
-6. Collect static files with `pipenv run python tubesync/manage.py collectstatic`
-7. Set up your preferred WSGI server, such as `gunicorn` pointing it to the application
-   in `tubesync/tubesync/wsgi.py`
-8. Set up your proxy server such as `nginx` and forward it to the WSGI server
-9. Check the web interface is working
-10. Run background workers for indexing and downloading media. See the
-    [worker service definitions](config/root/etc/s6-overlay/s6-rc.d/) for the
-    commands and queue options. The `django-tasks-*` services use `db_worker`
-    and `run_huey`, and the `huey-*` services use `djangohuey` for individual
-    queues. Adapt the container's `/app/manage.py` path to
-    `pipenv run python tubesync/manage.py` and supervise the workers separately.
-
-
-# Tests
-
-There is a moderately comprehensive test suite focusing on the custom media format
-matching logic and that the front-end interface works. You can run it via Django:
-
-```bash
-$ pipenv run make test
-```
-
-
-# Contributing
-
-All properly formatted and sensible pull requests, issues and comments are welcome.
+Đặt app sau reverse proxy có HTTPS nếu truy cập từ Internet: đăng nhập dùng basic auth.
