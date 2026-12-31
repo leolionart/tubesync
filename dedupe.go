@@ -59,13 +59,29 @@ func (e *Engine) reuse(t *Track, library []Track) bool {
 		if other.VideoID != t.VideoID || other.ID == t.ID {
 			continue
 		}
-		if stat, err := os.Stat(filepath.Join(e.downloads, other.File)); err == nil && stat.Size() > 0 {
-			t.Status, t.File, t.Size, t.Error, t.RetryAt = statusDone, other.File, stat.Size(), "", 0
-			t.Meta = other.Meta
+		if e.useFile(t, other) {
 			return true
 		}
 	}
 	return false
+}
+
+func (e *Engine) path(t Track) string { return filepath.Join(e.downloads, t.File) }
+
+// useFile makes t share the file of another track, if it is still there.
+func (e *Engine) useFile(t *Track, other Track) bool {
+	stat, err := os.Stat(e.path(other))
+	if err != nil || stat.Size() == 0 {
+		return false
+	}
+	t.Status, t.File, t.Size, t.Error, t.RetryAt = statusDone, other.File, stat.Size(), "", 0
+	source := firstNonEmpty(other.Meta.Source, other.VideoID)
+	t.Meta = other.Meta
+	t.Meta.Source = ""
+	if source != t.VideoID {
+		t.Meta.Source = source
+	}
+	return true
 }
 
 // markDuplicate sets t aside when the library already has its song.

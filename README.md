@@ -21,6 +21,8 @@
   trong phần cài đặt. File trùng đã có sẵn trên ổ không bị xoá.
 - Mục **Không tải** gom mọi bài bị bỏ qua, trùng, bị lọc, thiếu file; xem lý do và tải
   lại từng bài hoặc cả loạt.
+- Video gốc bị gỡ hoặc ngừng phát: tự tìm bản khác cùng tên, cùng ca sĩ, lệch không quá
+  5 giây (không lấy remix, live, cover). Không đủ chắc thì bấm **Tìm bản khác** để tự chọn.
 - Nhúng tag và ảnh bìa vào file; lưu kèm `.jpg`, `cover.jpg`, tuỳ chọn `.nfo` và `.info.json`.
 - Cắt đoạn quảng cáo, intro... bằng SponsorBlock.
 - Tiếp quản dữ liệu TubeSync cũ, **không tải lại** những bài đã có.

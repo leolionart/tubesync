@@ -274,7 +274,8 @@ func (e *Engine) apply(p *Playlist, listing Listing) error {
 				// another playlist has it
 			} else if gone {
 				t.Status = statusUnavailable
-			} else if t.Status != statusFailed {
+			} else if t.Status != statusFailed && !(t.Status == statusUnavailable && t.Error != "") {
+				// a video found dead when downloading is not tried on every scan
 				t.Status = statusPending
 				if !t.Meta.Wanted && filtered(p.Options, t.Title, t.Duration) {
 					t.Status = statusFiltered
@@ -440,10 +441,15 @@ func (e *Engine) fetch(ctx context.Context, p Playlist, t *Track, report func(fu
 	if e.reuse(t, library) || e.markDuplicate(t, library) {
 		return false, nil
 	}
-	return true, e.download(ctx, p, t, report)
+	err = e.download(ctx, p, t, report)
+	if err != nil && ctx.Err() == nil && goneForGood(err) {
+		err = e.replaceGone(ctx, p, t, library, err, report)
+	}
+	return true, err
 }
 
 func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func(func(*Progress))) error {
+	source := firstNonEmpty(t.Meta.Source, t.VideoID)
 	tmp := filepath.Join(e.downloads, ".tmp", strconv.FormatInt(t.ID, 10))
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return err
@@ -453,7 +459,7 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 		options.CapDays = 0
 	}
 	err := e.yt.Download(ctx, DownloadRequest{
-		URL: "https://www.youtube.com/watch?v=" + t.VideoID, Dir: tmp, Options: options,
+		URL: "https://www.youtube.com/watch?v=" + source, Dir: tmp, Options: options,
 	}, report)
 	if ctx.Err() != nil {
 		os.RemoveAll(tmp)
@@ -461,13 +467,13 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 	if err != nil {
 		return err
 	}
-	info, err := readInfo(tmp, t.VideoID)
+	info, err := readInfo(tmp, source)
 	if err != nil {
 		return fmt.Errorf("yt-dlp không tạo info.json: %w", err)
 	}
 	audio := ""
 	for _, ext := range []string{"opus", "ogg", "m4a"} {
-		candidate := filepath.Join(tmp, t.VideoID+"."+ext)
+		candidate := filepath.Join(tmp, source+"."+ext)
 		if _, err := os.Stat(candidate); err == nil {
 			audio = candidate
 			break
@@ -482,11 +488,13 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 		return errors.New("yt-dlp không tạo ra file âm thanh")
 	}
 
-	t.Title, t.Uploader = firstNonEmpty(info.Title, t.Title), firstNonEmpty(info.Uploader, t.Uploader)
+	if t.Meta.Source == "" || t.Title == "" { // a stand-in keeps the name of the song it replaces
+		t.Title, t.Uploader = firstNonEmpty(info.Title, t.Title), firstNonEmpty(info.Uploader, t.Uploader)
+	}
 	if info.Duration > 0 {
 		t.Duration = int(info.Duration)
 	}
-	t.Meta = Meta{Description: info.Description, Categories: info.Categories, UploadDate: info.UploadDate, Thumbnail: info.Thumbnail, Wanted: t.Meta.Wanted}
+	t.Meta = Meta{Description: info.Description, Categories: info.Categories, UploadDate: info.UploadDate, Thumbnail: info.Thumbnail, Wanted: t.Meta.Wanted, Source: t.Meta.Source}
 	order := e.episode(p, *t)
 	name, err := fileName(p.Options.Template, nameFields{
 		Source: p.Name, Title: t.Title, VideoID: t.VideoID, Uploader: t.Uploader,

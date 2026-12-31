@@ -12,6 +12,7 @@ document.addEventListener('alpine:init', () => {
     list: { playlist: {}, tracks: [], q: '', status: '' },
     edit: { name: '', options: {} },
     aside: { group: 'skipped', q: '', tracks: [] },
+    pick: { track: {}, q: '', list: [] },
     doomed: { id: 0, name: '', files: false },
     report: { sources: [], applied: false },
     cookies: '',
@@ -142,6 +143,29 @@ document.addEventListener('alpine:init', () => {
       await this.loadAside();
     },
 
+    // another upload of a song whose video is dead
+    findOther(track) {
+      this.pick = { track, q: '', list: [] };
+      this.$refs.pick.show();
+      if (track.title) this.searchOther();
+    },
+    async searchOther() {
+      if (this.loading) return;
+      const { track, q } = this.pick;
+      this.loading = 'pick';
+      const found = await this.call('GET', `api/tracks/${track.id}/alternatives?q=${encodeURIComponent(q)}`);
+      this.loading = '';
+      if (found && this.pick.track.id === track.id) Object.assign(this.pick, { q: found.query, list: found.list || [] });
+    },
+    async useOther(videoId) {
+      if (!(await this.call('POST', `api/tracks/${this.pick.track.id}/replace`, { videoId }))) return;
+      this.$refs.pick.hide();
+      this.say('Đã đưa bản thay thế vào hàng đợi');
+      this.loadAside();
+    },
+    clock: (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    watch: (id) => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`,
+
     editPlaylist(p) {
       this.edit = JSON.parse(JSON.stringify(p));
       this.$refs.edit.show();
@@ -221,6 +245,7 @@ document.addEventListener('alpine:init', () => {
       return `${value.toFixed(unit ? 1 : 0)} ${units[unit]}`;
     },
     describe(p) {
+      if (p.stage === 'searching') return 'Video gốc không còn, đang tìm bản thay thế…';
       if (p.stage === 'processing') return `Đang xử lý (${p.step})…`;
       if (p.stage !== 'downloading') return 'Đang chuẩn bị…';
       return [

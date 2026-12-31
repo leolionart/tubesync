@@ -19,6 +19,7 @@ for a in "$@"; do
 done
 id="${last##*v=}"
 [ "$id" = "failfail000" ] && { echo "ERROR: [youtube] $id: Sign in to confirm" >&2; exit 1; }
+case "$id" in deadvideo*) echo "ERROR: [youtube] $id: Video unavailable. This video is not available" >&2; exit 1;; esac
 echo 'PROG {"downloaded_bytes":50,"total_bytes":100}'
 echo 'POST {"postprocessor":"ExtractAudio"}'
 printf audio > "$dir/$id.opus"

@@ -89,13 +89,14 @@ func copyFile(from, to string) error {
 // sidecars writes the files which sit next to a song.
 func (e *Engine) sidecars(p Playlist, t Track, final, tmp string, order int) {
 	stem := strings.TrimSuffix(final, filepath.Ext(final))
+	source := firstNonEmpty(t.Meta.Source, t.VideoID)
 	if p.Options.SaveCover {
-		if err := copyFile(filepath.Join(tmp, t.VideoID+".jpg"), stem+".jpg"); err != nil {
+		if err := copyFile(filepath.Join(tmp, source+".jpg"), stem+".jpg"); err != nil {
 			log.Printf("cover of %s: %v", t.VideoID, err)
 		}
 	}
 	if p.Options.WriteJSON {
-		if err := copyFile(filepath.Join(tmp, t.VideoID+".info.json"), stem+".info.json"); err != nil {
+		if err := copyFile(filepath.Join(tmp, source+".info.json"), stem+".info.json"); err != nil {
 			log.Printf("info.json of %s: %v", t.VideoID, err)
 		}
 	}
@@ -248,7 +249,7 @@ func (e *Engine) repairTrack(ctx context.Context, p Playlist, t Track) (bool, er
 	if !needEmbed && !needTags && !needFile {
 		return false, nil
 	}
-	cover, coverErr := e.coverImage(ctx, t.VideoID)
+	cover, coverErr := e.coverImage(ctx, firstNonEmpty(t.Meta.Source, t.VideoID))
 	if coverErr != nil {
 		cover = sidecar
 	}
@@ -279,7 +280,7 @@ func (e *Engine) repairTrack(ctx context.Context, p Playlist, t Track) (bool, er
 	if p.Options.EmbedMetadata {
 		tags = map[string]string{
 			"title": t.Title, "artist": t.Uploader, "date": t.Meta.UploadDate,
-			"comment":     "https://www.youtube.com/watch?v=" + t.VideoID,
+			"comment":     "https://www.youtube.com/watch?v=" + firstNonEmpty(t.Meta.Source, t.VideoID),
 			"description": t.Meta.Description, "genre": strings.Join(t.Meta.Categories, ", "),
 		}
 	}

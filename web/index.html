@@ -225,7 +225,7 @@
             <img class="h-14 w-20 flex-none rounded-2xl object-cover" :src="thumb(t.videoId)" alt="">
             <div class="min-w-0 flex-1">
               <p class="truncate font-medium" x-text="t.title"></p>
-              <p class="truncate text-xs text-muted" x-text="`${t.playlist} · ${bytes(t.size)} · ${ago(t.downloadedAt)}`"></p>
+              <p class="truncate text-xs text-muted" x-text="`${t.playlist} · ${bytes(t.size)} · ${ago(t.downloadedAt)}${t.source ? ' · bản thay thế' : ''}`"></p>
             </div>
           </div>
         </template>
@@ -261,7 +261,7 @@
             <span class="w-20 flex-none rounded-full py-1 text-center text-xs font-semibold" :class="statusClass[t.status] || 'bg-surface-high text-muted'" x-text="statusText[t.status]"></span>
             <div class="min-w-0 flex-1">
               <p class="truncate" x-text="t.title || t.videoId"></p>
-              <p class="truncate text-xs text-muted" x-text="[t.uploader, t.removed ? 'đã gỡ khỏi playlist' : '', t.error].filter(Boolean).join(' · ')"></p>
+              <p class="truncate text-xs text-muted" x-text="[t.uploader, t.source ? 'bản thay thế' : '', t.removed ? 'đã gỡ khỏi playlist' : '', t.error].filter(Boolean).join(' · ')"></p>
             </div>
             <m3e-button variant="tonal" size="extra-small" x-show="t.status !== 'downloading' && (t.status !== 'done' || t.error)" @click="retry(t.id)">Tải</m3e-button>
             <m3e-button variant="text" size="extra-small" x-show="t.status === 'pending' || t.status === 'failed'" @click="skip(t.id)">Bỏ qua</m3e-button>
@@ -303,7 +303,10 @@
               <p class="truncate text-xs text-muted" x-text="[t.playlist, t.uploader].filter(Boolean).join(' · ')"></p>
               <p class="text-xs break-words text-muted" x-show="t.error" x-text="t.error"></p>
             </div>
-            <m3e-button variant="tonal" size="extra-small" :disabled="loading === 'aside'" @click="retryAside([t.id])">Tải lại</m3e-button>
+            <div class="flex flex-none flex-col items-end gap-1 sm:flex-row">
+              <m3e-button variant="text" size="extra-small" @click="findOther(t)">Tìm bản khác</m3e-button>
+              <m3e-button variant="tonal" size="extra-small" :disabled="loading === 'aside'" @click="retryAside([t.id])">Tải lại</m3e-button>
+            </div>
           </div>
         </template>
       </div>
@@ -313,6 +316,38 @@
       <m3e-button variant="text" @click="$refs.aside.hide()">Đóng</m3e-button>
       <m3e-button variant="filled" :disabled="loading === 'aside' || !asideMatches().length" @click="retryAside(asideMatches().map((t) => t.id))">
         <span x-text="`Tải lại ${asideMatches().length} bài`"></span></m3e-button>
+    </div>
+  </m3e-dialog>
+
+  <m3e-dialog class="dialog-wide" x-ref="pick" dismissible>
+    <span slot="header">Tìm bản khác</span>
+    <div class="flex flex-col gap-3">
+      <p class="text-sm text-muted" x-text="[pick.track.title || 'Không rõ tên', pick.track.uploader, pick.track.duration ? clock(pick.track.duration) : ''].filter(Boolean).join(' · ')"></p>
+      <div class="flex items-center gap-2">
+        <m3e-text-field class="min-w-0 flex-1" variant="outlined" label="Tìm trên YouTube" hide-subscript="always"
+          :value="pick.q" @input="pick.q = $event.target.value" @keydown.enter="searchOther"></m3e-text-field>
+        <m3e-button variant="tonal" :disabled="loading === 'pick'" @click="searchOther">Tìm</m3e-button>
+      </div>
+      <div class="flex flex-col items-center gap-3 py-6 text-center" role="status" x-show="loading === 'pick'">
+        <m3e-loading-indicator class="size-12"></m3e-loading-indicator>
+        <p>Đang tìm trên YouTube…</p>
+      </div>
+      <div class="segmented" x-show="loading !== 'pick'">
+        <template x-for="a in pick.list" :key="a.videoId">
+          <div class="flex-wrap">
+            <img class="h-14 w-20 flex-none rounded-2xl object-cover" :src="thumb(a.videoId)" alt="">
+            <div class="min-w-0 flex-1 basis-40">
+              <p class="line-clamp-2" x-text="a.title"></p>
+              <p class="text-xs text-muted"><span x-text="`${a.channel} · ${clock(a.duration)}`"></span><strong x-show="a.match"> · khớp</strong>
+                · <a class="underline" target="_blank" rel="noreferrer" :href="watch(a.videoId)">nghe thử</a></p>
+            </div>
+            <m3e-button class="ms-auto" :variant="a.match ? 'filled' : 'tonal'" size="extra-small" @click="useOther(a.videoId)">Dùng bản này</m3e-button>
+          </div>
+        </template>
+      </div>
+    </div>
+    <div slot="actions" end>
+      <m3e-button variant="text" @click="$refs.pick.hide()">Đóng</m3e-button>
     </div>
   </m3e-dialog>
 

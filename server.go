@@ -327,6 +327,24 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/tracks/{id}/retry", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, e.Retry(pathID(r)))
 	})
+	mux.HandleFunc("GET /api/tracks/{id}/alternatives", func(w http.ResponseWriter, r *http.Request) {
+		t, err := e.store.Track(pathID(r))
+		var list []Alternative
+		if err == nil {
+			list, err = e.Alternatives(r.Context(), t, r.URL.Query().Get("q"))
+		}
+		reply(w, map[string]any{"query": firstNonEmpty(r.URL.Query().Get("q"), searchQuery(t)), "list": list}, err)
+	})
+	mux.HandleFunc("POST /api/tracks/{id}/replace", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			VideoID string `json:"videoId"`
+		}
+		err := body(r, &input)
+		if err == nil {
+			err = e.Replace(pathID(r), input.VideoID)
+		}
+		reply(w, ok, err)
+	})
 	mux.HandleFunc("POST /api/tracks/{id}/skip", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, e.Skip(pathID(r)))
 	})

@@ -59,6 +59,8 @@ type Meta struct {
 	Thumbnail   string   `json:"thumbnail,omitempty"`
 	// asked for by hand: neither filters nor the duplicate check apply
 	Wanted bool `json:"keepDuplicate,omitempty"`
+	// the video used instead, when the one in the playlist is dead
+	Source string `json:"source,omitempty"`
 }
 
 type Track struct {
@@ -78,6 +80,7 @@ type Track struct {
 	RetryAt      int64  `json:"retryAt"`
 	DownloadedAt int64  `json:"downloadedAt"`
 	Meta         Meta   `json:"-"`
+	Source       string `json:"source"` // Meta.Source, for the page
 }
 
 const (
@@ -236,6 +239,7 @@ func scanTrack(row interface{ Scan(...any) error }) (Track, error) {
 		&t.Status, &t.Removed, &t.File, &t.Size, &t.Error, &t.Attempts, &t.RetryAt, &t.DownloadedAt, &meta)
 	if err == nil {
 		_ = json.Unmarshal([]byte(meta), &t.Meta)
+		t.Source = t.Meta.Source
 	}
 	return t, err
 }
