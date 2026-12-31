@@ -57,8 +57,8 @@ type Meta struct {
 	Categories  []string `json:"categories,omitempty"`
 	UploadDate  string   `json:"uploadDate,omitempty"` // YYYYMMDD
 	Thumbnail   string   `json:"thumbnail,omitempty"`
-	// asked for by hand although the library has the song
-	KeepDuplicate bool `json:"keepDuplicate,omitempty"`
+	// asked for by hand: neither filters nor the duplicate check apply
+	Wanted bool `json:"keepDuplicate,omitempty"`
 }
 
 type Track struct {
@@ -276,11 +276,33 @@ func (s *Store) SaveTrack(t *Track) error {
 		t.File, t.Size, t.Error, t.Attempts, t.RetryAt, t.DownloadedAt, string(meta)).Scan(&t.ID)
 }
 
+// asideGroups are the songs which will not be downloaded unless asked for.
+var asideGroups = map[string]string{
+	"skipped":     `status='skipped' AND removed=0`,
+	"duplicate":   `status='duplicate' AND removed=0`,
+	"filtered":    `status='filtered' AND removed=0`,
+	"unavailable": `status='unavailable' AND removed=0`,
+	"missing":     `status='done' AND error<>'' AND removed=0`, // the file is gone
+}
+
+func (s *Store) AsideCounts() (map[string]int, error) {
+	counts := map[string]int{}
+	for name, clause := range asideGroups {
+		var n int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM tracks WHERE ` + clause).Scan(&n); err != nil {
+			return nil, err
+		}
+		counts[name] = n
+	}
+	return counts, nil
+}
+
 // Claim takes the next song to download, if there is one.
 func (s *Store) Claim() (Track, bool) {
 	row := s.db.QueryRow(`UPDATE tracks SET status=? WHERE id=(
 		SELECT t.id FROM tracks t JOIN playlists p ON p.id=t.playlist_id
-		WHERE t.status=? AND t.removed=0 AND t.retry_at<=? AND json_extract(p.options,'$.download')=1
+		WHERE t.status=? AND t.retry_at<=?
+		AND ((t.removed=0 AND json_extract(p.options,'$.download')=1) OR json_extract(t.meta,'$.keepDuplicate')=1)
 		AND t.video_id NOT IN (SELECT video_id FROM tracks WHERE status=?)
 		ORDER BY t.retry_at, t.playlist_id, t.position LIMIT 1) RETURNING `+trackColumns,
 		statusDownloading, statusPending, time.Now().Unix(), statusDownloading)

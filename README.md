@@ -19,6 +19,8 @@
   playlist tải nó trước. Cùng một bài đăng ở video khác (MV, audio…) được đánh dấu
   **trùng** nếu cùng tên và lệch không quá 5 giây; vẫn bấm **Tải** được, hoặc tắt
   trong phần cài đặt. File trùng đã có sẵn trên ổ không bị xoá.
+- Mục **Không tải** gom mọi bài bị bỏ qua, trùng, bị lọc, thiếu file; xem lý do và tải
+  lại từng bài hoặc cả loạt.
 - Nhúng tag và ảnh bìa vào file; lưu kèm `.jpg`, `cover.jpg`, tuỳ chọn `.nfo` và `.info.json`.
 - Cắt đoạn quảng cáo, intro... bằng SponsorBlock.
 - Tiếp quản dữ liệu TubeSync cũ, **không tải lại** những bài đã có.

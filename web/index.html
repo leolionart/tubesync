@@ -183,6 +183,17 @@
       </div>
     </section>
 
+    <section x-cloak x-show="asideTotal()">
+      <m3e-heading variant="headline" size="small" emphasized level="2" class="mb-3">Không tải</m3e-heading>
+      <div class="flex flex-wrap items-center gap-2 rounded-[2rem] bg-surface-container p-5">
+        <svg class="icon me-1 text-muted"><use href="dist/icons.svg#i-playlist_remove"></use></svg>
+        <span class="me-auto min-w-0 basis-60 text-sm text-muted sm:flex-1">Những bài app để lại, không tự tải. Bấm vào một nhóm để xem lý do và tải lại.</span>
+        <template x-for="g in asideGroups" :key="g.key">
+          <m3e-button variant="tonal" x-show="state.aside[g.key]" @click="openAside(g.key)"><span x-text="`${g.label} · ${state.aside[g.key]}`"></span></m3e-button>
+        </template>
+      </div>
+    </section>
+
     <section x-cloak x-show="state.errors.length">
       <div class="mb-3 flex items-center gap-2">
         <m3e-heading variant="headline" size="small" emphasized level="2" class="me-auto">Lỗi</m3e-heading>
@@ -261,6 +272,47 @@
     <div slot="actions" end>
       <m3e-button variant="text" @click="repair(list.playlist.id)">Bổ sung cover</m3e-button>
       <m3e-button variant="filled" @click="$refs.tracks.hide()">Đóng</m3e-button>
+    </div>
+  </m3e-dialog>
+
+  <m3e-dialog class="dialog-wide" x-ref="aside" dismissible>
+    <span slot="header">Bài không tải</span>
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-2 sm:flex-row">
+        <m3e-text-field class="min-w-0 sm:flex-1" variant="outlined" label="Tìm theo tên hoặc playlist" hide-subscript="always"
+          :value="aside.q" @input.debounce.200ms="aside.q = $event.target.value"></m3e-text-field>
+        <m3e-dropdown class="sm:w-60" variant="outlined" label="Nhóm" hide-subscript="always" :value="aside.group"
+          @change="aside.group = $event.target.value; aside.tracks = []; loadAside()">
+          <m3e-option value="skipped">Bỏ qua</m3e-option>
+          <m3e-option value="duplicate">Trùng</m3e-option>
+          <m3e-option value="missing">Thiếu file</m3e-option>
+          <m3e-option value="filtered">Bị lọc</m3e-option>
+          <m3e-option value="unavailable">Mất trên YouTube</m3e-option>
+        </m3e-dropdown>
+      </div>
+      <div class="flex flex-col items-center gap-3 py-6 text-center" role="status" x-show="loading === 'aside' && !aside.tracks.length">
+        <m3e-loading-indicator class="size-12"></m3e-loading-indicator>
+        <p>Đang tải danh sách…</p>
+      </div>
+      <p class="py-6 text-center text-muted" x-show="loading !== 'aside' && !asideMatches().length">Không có bài nào.</p>
+      <div class="segmented">
+        <template x-for="t in asideMatches().slice(0, 200)" :key="t.id">
+          <div>
+            <div class="min-w-0 flex-1">
+              <p class="truncate" x-text="t.title || `Không rõ tên (${t.videoId})`"></p>
+              <p class="truncate text-xs text-muted" x-text="[t.playlist, t.uploader].filter(Boolean).join(' · ')"></p>
+              <p class="text-xs break-words text-muted" x-show="t.error" x-text="t.error"></p>
+            </div>
+            <m3e-button variant="tonal" size="extra-small" :disabled="loading === 'aside'" @click="retryAside([t.id])">Tải lại</m3e-button>
+          </div>
+        </template>
+      </div>
+      <p class="text-center text-xs text-muted" x-show="asideMatches().length > 200">Đang hiện 200 bài đầu, tìm theo tên để thấy bài khác.</p>
+    </div>
+    <div slot="actions" end>
+      <m3e-button variant="text" @click="$refs.aside.hide()">Đóng</m3e-button>
+      <m3e-button variant="filled" :disabled="loading === 'aside' || !asideMatches().length" @click="retryAside(asideMatches().map((t) => t.id))">
+        <span x-text="`Tải lại ${asideMatches().length} bài`"></span></m3e-button>
     </div>
   </m3e-dialog>
 

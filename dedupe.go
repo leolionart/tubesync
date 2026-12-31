@@ -70,7 +70,7 @@ func (e *Engine) reuse(t *Track, library []Track) bool {
 
 // markDuplicate sets t aside when the library already has its song.
 func (e *Engine) markDuplicate(t *Track, library []Track) bool {
-	if t.Meta.KeepDuplicate || !e.SkipSimilar() {
+	if t.Meta.Wanted || !e.SkipSimilar() {
 		return false
 	}
 	for _, other := range library {

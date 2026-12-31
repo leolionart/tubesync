@@ -4,13 +4,14 @@ document.addEventListener('alpine:init', () => {
   const relative = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
 
   Alpine.data('app', () => ({
-    state: { skipSimilar: true, playlists: [], active: [], recent: [], errors: [], counts: {}, job: {}, concurrency: 1 },
+    state: { skipSimilar: true, playlists: [], active: [], recent: [], errors: [], counts: {}, aside: {}, job: {}, concurrency: 1 },
     offline: false,
     busy: false,
     loading: '', // 'preview', 'import', 'tracks' or 'delete' while waiting
     draft: { url: '', codec: 'opus', interval: 1440 },
     list: { playlist: {}, tracks: [], q: '', status: '' },
     edit: { name: '', options: {} },
+    aside: { group: 'skipped', q: '', tracks: [] },
     doomed: { id: 0, name: '', files: false },
     report: { sources: [], applied: false },
     cookies: '',
@@ -18,6 +19,10 @@ document.addEventListener('alpine:init', () => {
       { value: 0, label: 'Chỉ khi bấm' }, { value: 60, label: 'Mỗi giờ' }, { value: 180, label: 'Mỗi 3 giờ' },
       { value: 360, label: 'Mỗi 6 giờ' }, { value: 720, label: 'Mỗi 12 giờ' }, { value: 1440, label: 'Mỗi ngày' },
       { value: 4320, label: 'Mỗi 3 ngày' }, { value: 10080, label: 'Mỗi tuần' },
+    ],
+    asideGroups: [
+      { key: 'skipped', label: 'Bỏ qua' }, { key: 'duplicate', label: 'Trùng' }, { key: 'missing', label: 'Thiếu file' },
+      { key: 'filtered', label: 'Bị lọc' }, { key: 'unavailable', label: 'Mất trên YouTube' },
     ],
     flags: [
       { key: 'download', label: 'Tự tải bài mới' }, { key: 'embedMetadata', label: 'Nhúng tag' },
@@ -108,6 +113,33 @@ document.addEventListener('alpine:init', () => {
       this.loading = 'tracks';
       this.list.tracks = (await this.call('GET', `api/playlists/${this.list.playlist.id}/tracks?${query}`)) || [];
       this.loading = '';
+    },
+
+    // songs which are not downloaded unless asked for, of every playlist
+    asideTotal() { return this.asideGroups.reduce((sum, g) => sum + (this.state.aside[g.key] || 0), 0); },
+    openAside(group) {
+      this.aside = { group, q: '', tracks: [] };
+      this.$refs.aside.show();
+      this.loadAside();
+    },
+    async loadAside() {
+      const { group } = this.aside;
+      this.loading = 'aside';
+      const tracks = (await this.call('GET', `api/aside?group=${group}`)) || [];
+      this.loading = '';
+      if (group === this.aside.group) this.aside.tracks = tracks;
+    },
+    asideMatches() {
+      const q = this.aside.q.trim().toLowerCase();
+      return this.aside.tracks.filter((t) => !q || `${t.title} ${t.uploader} ${t.playlist} ${t.videoId}`.toLowerCase().includes(q));
+    },
+    async retryAside(ids) {
+      if (!ids.length || this.loading) return;
+      this.loading = 'aside';
+      const result = await this.call('POST', 'api/tracks/retry', { ids });
+      this.loading = '';
+      if (result) this.say(`Đã đưa ${result.queued} bài vào hàng đợi${result.refused ? `. Còn lại: ${result.refused}` : ''}`, !!result.refused);
+      await this.loadAside();
     },
 
     editPlaylist(p) {

@@ -171,11 +171,15 @@ func (s *Server) state() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	aside, err := e.store.AsideCounts()
+	if err != nil {
+		return nil, err
+	}
 	cookies, _ := os.Stat(e.yt.Cookies)
 	_, dbErr := os.Stat(s.tubesyncDB)
 	return map[string]any{
 		"paused": e.Paused(), "skipSimilar": e.SkipSimilar(), "concurrency": e.Concurrency(), "ytdlp": s.ytVersion,
-		"cookies": cookies != nil, "tubesync": dbErr == nil, "counts": total,
+		"cookies": cookies != nil, "tubesync": dbErr == nil, "counts": total, "aside": aside,
 		"playlists": list, "active": active, "job": job, "recent": recent, "errors": failures,
 	}, nil
 }
@@ -275,6 +279,42 @@ func (s *Server) handler() http.Handler {
 		tracks, err := e.store.Tracks(`WHERE playlist_id=? AND (?='' OR status=?) AND (title LIKE ? OR uploader LIKE ?) ORDER BY removed, position LIMIT 500`,
 			pathID(r), status, status, like, like)
 		reply(w, tracks, err)
+	})
+	mux.HandleFunc("GET /api/aside", func(w http.ResponseWriter, r *http.Request) {
+		clause, known := asideGroups[r.URL.Query().Get("group")]
+		if !known {
+			reply(w, nil, errors.New("không có nhóm này"))
+			return
+		}
+		playlists, err := e.store.Playlists()
+		names := map[int64]string{}
+		for _, p := range playlists {
+			names[p.ID] = p.Name
+		}
+		list := []trackSummary{}
+		if err == nil {
+			var tracks []Track
+			tracks, err = e.store.Tracks(`WHERE ` + clause + ` ORDER BY playlist_id, position`)
+			for _, t := range tracks {
+				list = append(list, trackSummary{t, names[t.PlaylistID]})
+			}
+		}
+		reply(w, list, err)
+	})
+	mux.HandleFunc("POST /api/tracks/retry", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			IDs []int64 `json:"ids"`
+		}
+		err := body(r, &input)
+		queued, refused := 0, ""
+		for _, id := range input.IDs {
+			if retryErr := e.Retry(id); retryErr != nil {
+				refused = retryErr.Error()
+			} else {
+				queued++
+			}
+		}
+		reply(w, map[string]any{"queued": queued, "refused": refused}, err)
 	})
 	// an id of 0 means every playlist
 	mux.HandleFunc("POST /api/playlists/{id}/retry", func(w http.ResponseWriter, r *http.Request) {

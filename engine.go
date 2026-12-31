@@ -276,7 +276,7 @@ func (e *Engine) apply(p *Playlist, listing Listing) error {
 				t.Status = statusUnavailable
 			} else if t.Status != statusFailed {
 				t.Status = statusPending
-				if filtered(p.Options, t.Title, t.Duration) {
+				if !t.Meta.Wanted && filtered(p.Options, t.Title, t.Duration) {
 					t.Status = statusFiltered
 				} else {
 					e.markDuplicate(&t, library)
@@ -371,7 +371,7 @@ func (e *Engine) step() (worked, downloaded bool) {
 		return false, false
 	}
 	// another upload of the song is on its way: look again when it is done
-	if !t.Meta.KeepDuplicate && e.SkipSimilar() {
+	if !t.Meta.Wanted && e.SkipSimilar() {
 		for _, running := range e.active {
 			if sameSong(t, running.track) {
 				t.Status, t.RetryAt = statusPending, time.Now().Add(time.Minute).Unix()
@@ -448,8 +448,12 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return err
 	}
+	options := p.Options
+	if t.Meta.Wanted {
+		options.CapDays = 0
+	}
 	err := e.yt.Download(ctx, DownloadRequest{
-		URL: "https://www.youtube.com/watch?v=" + t.VideoID, Dir: tmp, Options: p.Options,
+		URL: "https://www.youtube.com/watch?v=" + t.VideoID, Dir: tmp, Options: options,
 	}, report)
 	if ctx.Err() != nil {
 		os.RemoveAll(tmp)
@@ -470,7 +474,7 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 		}
 	}
 	if audio == "" {
-		if p.Options.CapDays > 0 {
+		if options.CapDays > 0 {
 			os.RemoveAll(tmp)
 			t.Status, t.Error = statusFiltered, "cũ hơn giới hạn ngày của playlist"
 			return nil
@@ -482,7 +486,7 @@ func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func
 	if info.Duration > 0 {
 		t.Duration = int(info.Duration)
 	}
-	t.Meta = Meta{Description: info.Description, Categories: info.Categories, UploadDate: info.UploadDate, Thumbnail: info.Thumbnail, KeepDuplicate: t.Meta.KeepDuplicate}
+	t.Meta = Meta{Description: info.Description, Categories: info.Categories, UploadDate: info.UploadDate, Thumbnail: info.Thumbnail, Wanted: t.Meta.Wanted}
 	order := e.episode(p, *t)
 	name, err := fileName(p.Options.Template, nameFields{
 		Source: p.Name, Title: t.Title, VideoID: t.VideoID, Uploader: t.Uploader,
@@ -565,7 +569,8 @@ func (e *Engine) Skip(id int64) error {
 	if t.Status == statusDone {
 		return errors.New("bài này đã tải rồi")
 	}
-	t.Status, t.Error, t.RetryAt = statusSkipped, "", 0
+	// t.Error stays: it tells why the song was skipped
+	t.Status, t.RetryAt = statusSkipped, 0
 	if a := e.active[id]; a != nil {
 		a.cancel()
 	}
@@ -589,8 +594,8 @@ func (e *Engine) Retry(id int64) error {
 			return errors.New("file vẫn còn trên ổ, hãy xoá file trước nếu muốn tải lại")
 		}
 	}
-	if t.Status == statusDuplicate {
-		t.Meta.KeepDuplicate = true
+	if t.Removed || t.Status == statusDuplicate || t.Status == statusFiltered || t.Status == statusSkipped {
+		t.Meta.Wanted = true
 	}
 	t.Status, t.Error, t.Attempts, t.RetryAt, t.File = statusPending, "", 0, 0, ""
 	defer e.Wake()

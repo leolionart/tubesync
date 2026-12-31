@@ -162,3 +162,55 @@ func TestTitleOnlyTemplate(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestAsideSongsCanBeAskedFor(t *testing.T) {
+	e := testEngine(t)
+	listing(t, `{"title":"x","entries":[
+		{"id":"failfail000","title":"Lỗi","duration":100},
+		{"id":"tooshort001","title":"Quá ngắn","duration":10}]}`)
+	options := defaultOptions()
+	options.MinSeconds, options.Download = 30, false
+	p := Playlist{Key: "PL1", Name: "PL1", Options: options}
+	if err := e.store.AddPlaylist(&p); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Scan(t.Context(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if e.next() {
+		t.Fatal("automatic downloads are off")
+	}
+	// asked for by hand, a filtered song stays queued over a scan and downloads
+	if err := e.Retry(byVideo(t, e)["tooshort001"].ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Scan(t.Context(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !e.next() || byVideo(t, e)["tooshort001"].Status != statusDone {
+		t.Fatalf("%+v", byVideo(t, e)["tooshort001"])
+	}
+
+	// a skipped song remembers why, and the counts follow
+	if err := e.Retry(byVideo(t, e)["failfail000"].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.db.Exec(`UPDATE playlists SET options=json_set(options,'$.download',json('true'))`); err != nil {
+		t.Fatal(err)
+	}
+	e.next()
+	if err := e.Skip(byVideo(t, e)["failfail000"].ID); err != nil {
+		t.Fatal(err)
+	}
+	song := byVideo(t, e)["failfail000"]
+	counts, err := e.store.AsideCounts()
+	if err != nil || song.Status != statusSkipped || song.Error == "" || counts["skipped"] != 1 || counts["filtered"] != 0 {
+		t.Fatalf("%+v %v %v", song, counts, err)
+	}
+	if err := e.Retry(song.ID); err != nil {
+		t.Fatal(err)
+	}
+	if song = byVideo(t, e)["failfail000"]; song.Status != statusPending || song.Error != "" || !song.Meta.Wanted {
+		t.Fatalf("%+v", song)
+	}
+}
