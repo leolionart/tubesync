@@ -57,6 +57,8 @@ type Meta struct {
 	Categories  []string `json:"categories,omitempty"`
 	UploadDate  string   `json:"uploadDate,omitempty"` // YYYYMMDD
 	Thumbnail   string   `json:"thumbnail,omitempty"`
+	// asked for by hand although the library has the song
+	KeepDuplicate bool `json:"keepDuplicate,omitempty"`
 }
 
 type Track struct {
@@ -86,6 +88,7 @@ const (
 	statusSkipped     = "skipped"     // by the user
 	statusFiltered    = "filtered"    // by the playlist filters
 	statusUnavailable = "unavailable" // private or deleted on YouTube
+	statusDuplicate   = "duplicate"   // the song is in the library under another video
 )
 
 const maxAttempts = 4
@@ -278,8 +281,9 @@ func (s *Store) Claim() (Track, bool) {
 	row := s.db.QueryRow(`UPDATE tracks SET status=? WHERE id=(
 		SELECT t.id FROM tracks t JOIN playlists p ON p.id=t.playlist_id
 		WHERE t.status=? AND t.removed=0 AND t.retry_at<=? AND json_extract(p.options,'$.download')=1
+		AND t.video_id NOT IN (SELECT video_id FROM tracks WHERE status=?)
 		ORDER BY t.retry_at, t.playlist_id, t.position LIMIT 1) RETURNING `+trackColumns,
-		statusDownloading, statusPending, time.Now().Unix())
+		statusDownloading, statusPending, time.Now().Unix(), statusDownloading)
 	t, err := scanTrack(row)
 	return t, err == nil
 }

@@ -174,7 +174,7 @@ func (s *Server) state() (map[string]any, error) {
 	cookies, _ := os.Stat(e.yt.Cookies)
 	_, dbErr := os.Stat(s.tubesyncDB)
 	return map[string]any{
-		"paused": e.Paused(), "concurrency": e.Concurrency(), "ytdlp": s.ytVersion,
+		"paused": e.Paused(), "skipSimilar": e.SkipSimilar(), "concurrency": e.Concurrency(), "ytdlp": s.ytVersion,
 		"cookies": cookies != nil, "tubesync": dbErr == nil, "counts": total,
 		"playlists": list, "active": active, "job": job, "recent": recent, "errors": failures,
 	}, nil
@@ -294,6 +294,7 @@ func (s *Server) handler() http.Handler {
 		var input struct {
 			Paused      *bool `json:"paused"`
 			Concurrency *int  `json:"concurrency"`
+			SkipSimilar *bool `json:"skipSimilar"`
 		}
 		err := body(r, &input)
 		if err == nil && input.Paused != nil {
@@ -305,6 +306,13 @@ func (s *Server) handler() http.Handler {
 		}
 		if err == nil && input.Concurrency != nil {
 			err = e.store.SetSetting("concurrency", strconv.Itoa(*input.Concurrency))
+		}
+		if err == nil && input.SkipSimilar != nil {
+			value := "0"
+			if *input.SkipSimilar {
+				value = "1"
+			}
+			err = e.store.SetSetting("skipSimilar", value)
 		}
 		e.Wake()
 		reply(w, ok, err)

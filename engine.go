@@ -17,6 +17,7 @@ import (
 )
 
 type Active struct {
+	track      Track
 	TrackID    int64    `json:"trackId"`
 	PlaylistID int64    `json:"playlistId"`
 	VideoID    string   `json:"videoId"`
@@ -42,6 +43,8 @@ type Engine struct {
 	delay     time.Duration
 	tagger    []string // command which reads and fills file tags
 	thumbHost string
+
+	importing sync.Mutex
 
 	mu       sync.Mutex
 	active   map[int64]*Active
@@ -234,6 +237,10 @@ func (e *Engine) apply(p *Playlist, listing Listing) error {
 		p.Folder = e.newFolder(p.Name, p.Key)
 	}
 	index := e.indexFiles()
+	library, err := e.downloaded()
+	if err != nil {
+		return err
+	}
 	seen := map[string]bool{}
 	for position, entry := range listing.Entries {
 		if !videoIDPattern.MatchString(entry.ID) || seen[entry.ID] {
@@ -257,7 +264,10 @@ func (e *Engine) apply(p *Playlist, listing Listing) error {
 			}
 		}
 		t.Position, t.Removed = position+1, false
-		if t.Status == statusPending || t.Status == statusFiltered || t.Status == statusUnavailable || t.Status == statusFailed {
+		if t.Status == statusPending || t.Status == statusFiltered || t.Status == statusUnavailable || t.Status == statusFailed || t.Status == statusDuplicate {
+			if t.Status == statusDuplicate {
+				t.Error = "" // decided again below
+			}
 			if file, size, found := index.find(p.Folder, entry.ID); found {
 				t.Status, t.File, t.Size, t.Error = statusDone, file, size, ""
 			} else if gone {
@@ -266,6 +276,8 @@ func (e *Engine) apply(p *Playlist, listing Listing) error {
 				t.Status = statusPending
 				if filtered(p.Options, t.Title, t.Duration) {
 					t.Status = statusFiltered
+				} else {
+					e.markDuplicate(&t, library)
 				}
 			}
 		}
@@ -308,7 +320,13 @@ func (e *Engine) newFolder(name, key string) string {
 func (e *Engine) downloader(n int) {
 	defer e.wg.Done()
 	for {
-		worked := n < e.Concurrency() && !e.Paused() && e.ctx.Err() == nil && e.next()
+		worked, downloaded := false, false
+		if n < e.Concurrency() && !e.Paused() && e.ctx.Err() == nil {
+			worked, downloaded = e.step()
+		}
+		if worked && !downloaded {
+			continue // nothing was asked of YouTube, no need to wait
+		}
 		if worked {
 			select {
 			case <-e.ctx.Done():
@@ -326,8 +344,14 @@ func (e *Engine) downloader(n int) {
 	}
 }
 
-// next downloads one song and reports whether there was one.
+// next handles one waiting song and reports whether there was one.
 func (e *Engine) next() bool {
+	worked, _ := e.step()
+	return worked
+}
+
+// step also reports whether YouTube was asked for anything.
+func (e *Engine) step() (worked, downloaded bool) {
 	ctx, cancel := context.WithCancel(e.ctx)
 	defer cancel()
 
@@ -336,22 +360,37 @@ func (e *Engine) next() bool {
 	t, ok := e.store.Claim()
 	if !ok {
 		e.mu.Unlock()
-		return false
+		return false, false
 	}
 	p, err := e.store.Playlist(t.PlaylistID)
 	if err != nil {
 		e.mu.Unlock()
 		log.Print(err)
-		return false
+		return false, false
+	}
+	// another upload of the song is on its way: look again when it is done
+	if !t.Meta.KeepDuplicate && e.SkipSimilar() {
+		for _, running := range e.active {
+			if sameSong(t, running.track) {
+				t.Status, t.RetryAt = statusPending, time.Now().Add(time.Minute).Unix()
+				err := e.store.SaveTrack(&t)
+				e.mu.Unlock()
+				if err != nil {
+					log.Print(err)
+				}
+				return false, false
+			}
+		}
 	}
 	a := &Active{
+		track:   t,
 		TrackID: t.ID, PlaylistID: p.ID, VideoID: t.VideoID, Title: firstNonEmpty(t.Title, t.VideoID),
 		Playlist: p.Name, Progress: Progress{Stage: "preparing"}, cancel: cancel,
 	}
 	e.active[t.ID] = a
 	e.mu.Unlock()
 
-	err = e.fetch(ctx, p, &t, func(change func(*Progress)) {
+	downloaded, err = e.fetch(ctx, p, &t, func(change func(*Progress)) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		change(&a.Progress)
@@ -362,7 +401,7 @@ func (e *Engine) next() bool {
 	delete(e.active, t.ID)
 	current, getErr := e.store.Track(t.ID)
 	if getErr != nil || current.Status != statusDownloading {
-		return true // skipped or deleted meanwhile
+		return true, downloaded // skipped or deleted meanwhile
 	}
 	switch {
 	case e.ctx.Err() != nil:
@@ -381,16 +420,28 @@ func (e *Engine) next() bool {
 	if err := e.store.SaveTrack(&t); err != nil {
 		log.Print(err)
 	}
-	return true
+	return true, downloaded
 }
 
 // fetch downloads into a temporary directory, then files the song the way
-// TubeSync did. On success t describes the result.
-func (e *Engine) fetch(ctx context.Context, p Playlist, t *Track, report func(func(*Progress))) error {
+// TubeSync did. On success t describes the result. Nothing is downloaded when
+// the song is there already.
+func (e *Engine) fetch(ctx context.Context, p Playlist, t *Track, report func(func(*Progress))) (bool, error) {
 	if file, size, found := e.indexFiles().find(p.Folder, t.VideoID); found {
 		t.Status, t.File, t.Size, t.Error = statusDone, file, size, ""
-		return nil
+		return false, nil
 	}
+	library, err := e.downloaded()
+	if err != nil {
+		return false, err
+	}
+	if e.markDuplicate(t, library) {
+		return false, nil
+	}
+	return true, e.download(ctx, p, t, report)
+}
+
+func (e *Engine) download(ctx context.Context, p Playlist, t *Track, report func(func(*Progress))) error {
 	tmp := filepath.Join(e.downloads, ".tmp", strconv.FormatInt(t.ID, 10))
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		return err
@@ -429,7 +480,7 @@ func (e *Engine) fetch(ctx context.Context, p Playlist, t *Track, report func(fu
 	if info.Duration > 0 {
 		t.Duration = int(info.Duration)
 	}
-	t.Meta = Meta{Description: info.Description, Categories: info.Categories, UploadDate: info.UploadDate, Thumbnail: info.Thumbnail}
+	t.Meta = Meta{Description: info.Description, Categories: info.Categories, UploadDate: info.UploadDate, Thumbnail: info.Thumbnail, KeepDuplicate: t.Meta.KeepDuplicate}
 	order := e.episode(p, *t)
 	name, err := fileName(p.Options.Template, nameFields{
 		Source: p.Name, Title: t.Title, VideoID: t.VideoID, Uploader: t.Uploader,
@@ -517,6 +568,9 @@ func (e *Engine) Retry(id int64) error {
 		if _, err := os.Stat(filepath.Join(e.downloads, t.File)); err == nil {
 			return errors.New("file vẫn còn trên ổ, hãy xoá file trước nếu muốn tải lại")
 		}
+	}
+	if t.Status == statusDuplicate {
+		t.Meta.KeepDuplicate = true
 	}
 	t.Status, t.Error, t.Attempts, t.RetryAt, t.File = statusPending, "", 0, 0, ""
 	defer e.Wake()

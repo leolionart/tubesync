@@ -4,9 +4,10 @@ document.addEventListener('alpine:init', () => {
   const relative = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
 
   Alpine.data('app', () => ({
-    state: { playlists: [], active: [], recent: [], errors: [], counts: {}, job: {}, concurrency: 1 },
+    state: { skipSimilar: true, playlists: [], active: [], recent: [], errors: [], counts: {}, job: {}, concurrency: 1 },
     offline: false,
     busy: false,
+    loading: '', // 'preview', 'import', 'tracks' or 'delete' while waiting
     draft: { url: '', codec: 'opus', interval: 1440 },
     list: { playlist: {}, tracks: [], q: '', status: '' },
     edit: { name: '', options: {} },
@@ -26,7 +27,7 @@ document.addEventListener('alpine:init', () => {
     ],
     statusText: {
       pending: 'chờ', downloading: 'đang tải', done: 'đã tải', failed: 'lỗi',
-      skipped: 'bỏ qua', filtered: 'bị lọc', unavailable: 'đã mất',
+      skipped: 'bỏ qua', filtered: 'bị lọc', unavailable: 'đã mất', duplicate: 'trùng',
     },
     statusClass: {
       downloading: 'bg-primary-container text-on-primary-container',
@@ -81,6 +82,7 @@ document.addEventListener('alpine:init', () => {
     async syncAll() { if (await this.call('POST', 'api/sync')) this.say('Đang đồng bộ tất cả playlist'); },
     async setPaused(paused) { await this.call('PUT', 'api/settings', { paused }); },
     async setConcurrency(value) { await this.call('PUT', 'api/settings', { concurrency: Number(value) }); },
+    async setSkipSimilar(skipSimilar) { await this.call('PUT', 'api/settings', { skipSimilar }); },
     async retry(id) { if (await this.call('POST', `api/tracks/${id}/retry`)) this.reload('Đã đưa vào hàng đợi'); },
     async skip(id) { if (await this.call('POST', `api/tracks/${id}/skip`)) this.reload('Đã bỏ qua'); },
     async retryAll() {
@@ -103,7 +105,9 @@ document.addEventListener('alpine:init', () => {
     },
     async loadTracks() {
       const query = new URLSearchParams({ q: this.list.q, status: this.list.status });
+      this.loading = 'tracks';
       this.list.tracks = (await this.call('GET', `api/playlists/${this.list.playlist.id}/tracks?${query}`)) || [];
+      this.loading = '';
     },
 
     editPlaylist(p) {
@@ -122,22 +126,30 @@ document.addEventListener('alpine:init', () => {
     },
     async deletePlaylist() {
       const { id, files } = this.doomed;
+      if (this.loading) return;
+      this.loading = 'delete';
       if (await this.call('DELETE', `api/playlists/${id}${files ? '?files=1' : ''}`)) this.say('Đã xoá');
+      this.loading = '';
       this.$refs.remove.hide();
     },
 
+    // a large library takes a while: the dialog opens at once and shows it
     async previewImport() {
+      if (this.loading) return;
+      this.loading = 'preview';
+      this.report = { sources: [], applied: false };
+      this.$refs.import.show();
       const report = await this.call('GET', 'api/import');
-      if (report) {
-        this.report = report;
-        this.$refs.import.show();
-      }
+      this.loading = '';
+      if (report) this.report = report;
+      else this.$refs.import.hide();
     },
     async applyImport() {
-      this.busy = true;
+      if (this.loading) return;
+      this.loading = 'import';
       const report = await this.call('POST', 'api/import');
+      this.loading = '';
       if (report) this.report = report;
-      this.busy = false;
     },
 
     async saveCookies() {

@@ -207,12 +207,16 @@ func importMeta(media record, value string) (Meta, string) {
 			data.UploadDate = published.Format("20060102")
 		}
 	}
-	return Meta{data.Description, data.Categories, data.UploadDate, data.Thumbnail}, data.Uploader
+	return Meta{Description: data.Description, Categories: data.Categories, UploadDate: data.UploadDate, Thumbnail: data.Thumbnail}, data.Uploader
 }
 
 // Import reads a TubeSync database. Without apply it only reports what it would do.
 func (e *Engine) Import(path string, apply bool) (ImportReport, error) {
 	report := ImportReport{Applied: apply, Sources: []ImportSource{}}
+	if !e.importing.TryLock() {
+		return report, errors.New("đang đọc dữ liệu TubeSync, chờ một chút")
+	}
+	defer e.importing.Unlock()
 	db, closeDB, err := openCopy(path)
 	if err != nil {
 		return report, err
