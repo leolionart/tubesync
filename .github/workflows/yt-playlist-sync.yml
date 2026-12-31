@@ -1,0 +1,73 @@
+name: yt-playlist-sync image
+
+on:
+  push:
+    branches: [main]
+    paths: ['yt-playlist-sync/**', '.github/workflows/yt-playlist-sync.yml']
+  pull_request:
+    paths: ['yt-playlist-sync/**', '.github/workflows/yt-playlist-sync.yml']
+  workflow_dispatch:
+  schedule:
+    # weekly, to ship the newest yt-dlp as YouTube changes
+    - cron: '17 2 * * 1'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build linux/amd64 and run the tests
+        uses: docker/build-push-action@v7
+        with:
+          context: yt-playlist-sync
+          platforms: linux/amd64
+          load: true
+          tags: yt-playlist-sync:test
+          build-args: YTDLP_REFRESH=${{ github.run_id }}
+          cache-from: type=gha,scope=yt-playlist-sync
+          cache-to: type=gha,scope=yt-playlist-sync,mode=max
+
+      - name: Smoke test the container
+        run: |
+          docker run -d --name app -p 8080:8080 yt-playlist-sync:test
+          for _ in $(seq 30); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 2; done
+          curl -fsS http://127.0.0.1:8080/api/state
+          curl -fsS -o /dev/null http://127.0.0.1:8080/dist/ui.js
+          docker exec app sh -c 'yt-dlp --version && deno --version && ffmpeg -version | head -1'
+          docker exec app sh -c 'cd /tmp && ffmpeg -loglevel error -f lavfi -i anullsrc -t 1 -c:a libopus a.ogg && python3 -I /app/tag.py info a.ogg'
+          docker logs app
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/yt-playlist-sync
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha
+
+      - name: Push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v7
+        with:
+          context: yt-playlist-sync
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: YTDLP_REFRESH=${{ github.run_id }}
+          cache-from: type=gha,scope=yt-playlist-sync

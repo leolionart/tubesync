@@ -1,0 +1,190 @@
+'use strict';
+
+document.addEventListener('alpine:init', () => {
+  const relative = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
+
+  Alpine.data('app', () => ({
+    state: { playlists: [], active: [], recent: [], errors: [], counts: {}, job: {}, concurrency: 1 },
+    offline: false,
+    busy: false,
+    draft: { url: '', codec: 'opus', interval: 1440 },
+    list: { playlist: {}, tracks: [], q: '', status: '' },
+    edit: { name: '', options: {} },
+    doomed: { id: 0, name: '', files: false },
+    report: { sources: [], applied: false },
+    cookies: '',
+    intervals: [
+      { value: 0, label: 'Chỉ khi bấm' }, { value: 60, label: 'Mỗi giờ' }, { value: 180, label: 'Mỗi 3 giờ' },
+      { value: 360, label: 'Mỗi 6 giờ' }, { value: 720, label: 'Mỗi 12 giờ' }, { value: 1440, label: 'Mỗi ngày' },
+      { value: 4320, label: 'Mỗi 3 ngày' }, { value: 10080, label: 'Mỗi tuần' },
+    ],
+    flags: [
+      { key: 'download', label: 'Tự tải bài mới' }, { key: 'embedMetadata', label: 'Nhúng tag' },
+      { key: 'embedCover', label: 'Nhúng cover' }, { key: 'saveCover', label: 'Lưu ảnh .jpg' },
+      { key: 'folderArt', label: 'Cover thư mục' }, { key: 'writeNfo', label: 'Ghi file .nfo' },
+      { key: 'writeJson', label: 'Ghi .info.json' },
+    ],
+    statusText: {
+      pending: 'chờ', downloading: 'đang tải', done: 'đã tải', failed: 'lỗi',
+      skipped: 'bỏ qua', filtered: 'bị lọc', unavailable: 'đã mất',
+    },
+    statusClass: {
+      downloading: 'bg-primary-container text-on-primary-container',
+      failed: 'bg-error-container text-on-error-container',
+    },
+
+    init() {
+      const events = new EventSource('api/events');
+      events.onmessage = (event) => {
+        this.state = JSON.parse(event.data);
+        this.offline = false;
+      };
+      events.onerror = () => { this.offline = true; };
+    },
+
+    say(text, error = false) {
+      window.notify(text, error ? 8000 : 3500);
+    },
+
+    // returns the reply, or null after showing what went wrong
+    async call(method, path, body) {
+      try {
+        const response = await fetch(path, {
+          method,
+          body: typeof body === 'string' || body === undefined ? body : JSON.stringify(body),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        return data;
+      } catch (error) {
+        this.say(error.message || 'Không kết nối được', true);
+        return null;
+      }
+    },
+
+    async addPlaylist() {
+      const { url, codec, interval } = this.draft;
+      if (!url.trim() || this.busy) return;
+      this.busy = true;
+      if (await this.call('POST', 'api/playlists', { url, options: { ...this.defaults(), codec, interval } })) {
+        this.draft.url = '';
+        this.say('Đã thêm, đang quét playlist');
+      }
+      this.busy = false;
+    },
+    defaults() {
+      return {
+        download: true, embedMetadata: true, embedCover: true, saveCover: true, folderArt: true, sponsorBlock: 'all',
+      };
+    },
+    async sync(id) { if (await this.call('POST', `api/playlists/${id}/sync`)) this.say('Đã yêu cầu đồng bộ'); },
+    async syncAll() { if (await this.call('POST', 'api/sync')) this.say('Đang đồng bộ tất cả playlist'); },
+    async setPaused(paused) { await this.call('PUT', 'api/settings', { paused }); },
+    async setConcurrency(value) { await this.call('PUT', 'api/settings', { concurrency: Number(value) }); },
+    async retry(id) { if (await this.call('POST', `api/tracks/${id}/retry`)) this.reload('Đã đưa vào hàng đợi'); },
+    async skip(id) { if (await this.call('POST', `api/tracks/${id}/skip`)) this.reload('Đã bỏ qua'); },
+    async retryAll() {
+      const result = await this.call('POST', 'api/playlists/0/retry');
+      if (result) this.say(`Thử lại ${result.queued} bài`);
+    },
+    async repair(id) {
+      if (await this.call('POST', `api/playlists/${id}/repair`)) this.say('Đang bổ sung cover và metadata');
+      this.$refs.tracks.hide();
+    },
+    reload(text) {
+      this.say(text);
+      if (this.$refs.tracks.open) this.loadTracks();
+    },
+
+    openTracks(playlist) {
+      this.list = { playlist, tracks: [], q: '', status: '' };
+      this.$refs.tracks.show();
+      this.loadTracks();
+    },
+    async loadTracks() {
+      const query = new URLSearchParams({ q: this.list.q, status: this.list.status });
+      this.list.tracks = (await this.call('GET', `api/playlists/${this.list.playlist.id}/tracks?${query}`)) || [];
+    },
+
+    editPlaylist(p) {
+      this.edit = JSON.parse(JSON.stringify(p));
+      this.$refs.edit.show();
+    },
+    async savePlaylist() {
+      if (await this.call('PUT', `api/playlists/${this.edit.id}`, { options: this.edit.options })) {
+        this.$refs.edit.hide();
+        this.say('Đã lưu');
+      }
+    },
+    askDelete(p) {
+      this.doomed = { id: p.id, name: p.name, files: false };
+      this.$refs.remove.show();
+    },
+    async deletePlaylist() {
+      const { id, files } = this.doomed;
+      if (await this.call('DELETE', `api/playlists/${id}${files ? '?files=1' : ''}`)) this.say('Đã xoá');
+      this.$refs.remove.hide();
+    },
+
+    async previewImport() {
+      const report = await this.call('GET', 'api/import');
+      if (report) {
+        this.report = report;
+        this.$refs.import.show();
+      }
+    },
+    async applyImport() {
+      this.busy = true;
+      const report = await this.call('POST', 'api/import');
+      if (report) this.report = report;
+      this.busy = false;
+    },
+
+    async saveCookies() {
+      if (await this.call('PUT', 'api/cookies', this.cookies)) {
+        this.cookies = '';
+        this.say('Đã lưu cookies');
+      }
+    },
+    async deleteCookies() { if (await this.call('DELETE', 'api/cookies')) this.say('Đã xoá cookies'); },
+
+    total(p) {
+      return Object.values(p.counts).reduce((sum, n) => sum + n, 0);
+    },
+    thumb: (id) => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`,
+    syncText(p) {
+      if (p.scanning) return 'Đang quét playlist…';
+      if (p.queued) return 'Đang chờ quét';
+      const interval = this.intervals.find((i) => i.value === p.options.interval);
+      const every = interval ? interval.label : `Mỗi ${p.options.interval} phút`;
+      return `${every} · quét lần cuối ${p.lastSync ? this.ago(p.lastSync) : 'chưa bao giờ'}`;
+    },
+    ago(unix) {
+      const seconds = unix - Date.now() / 1000;
+      for (const [unit, size] of [['day', 86400], ['hour', 3600], ['minute', 60]]) {
+        if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
+      }
+      return relative.format(Math.round(seconds), 'second');
+    },
+    bytes(value) {
+      if (!value) return '?';
+      const units = ['B', 'KB', 'MB', 'GB'];
+      let unit = 0;
+      while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit += 1;
+      }
+      return `${value.toFixed(unit ? 1 : 0)} ${units[unit]}`;
+    },
+    describe(p) {
+      if (p.stage === 'processing') return `Đang xử lý (${p.step})…`;
+      if (p.stage !== 'downloading') return 'Đang chuẩn bị…';
+      return [
+        `${Math.round(p.percent)}%`,
+        `${this.bytes(p.done)} / ${this.bytes(p.total)}`,
+        p.speed ? `${this.bytes(p.speed)}/s` : '',
+        p.eta ? `còn ${Math.round(p.eta)} giây` : '',
+      ].filter(Boolean).join(' · ');
+    },
+  }));
+});

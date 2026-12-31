@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đồng bộ nhạc YouTube</title>
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="stylesheet" href="dist/fonts.css">
+  <link rel="stylesheet" href="dist/app.css">
+  <script src="dist/ui.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="dist/alpine.js" defer></script>
+</head>
+<body>
+<m3e-theme color="#4a6fa5" variant="neutral" scheme="auto" motion="expressive">
+<div x-data="app">
+
+  <m3e-app-bar class="sticky top-0 z-20">
+    <img slot="leading" class="ms-2 me-3 size-11" src="logo.svg" alt="">
+    <span slot="title">Đồng bộ nhạc</span>
+    <span slot="subtitle" x-text="offline ? 'Mất kết nối' : (state.ytdlp ? 'yt-dlp ' + state.ytdlp : '')"></span>
+    <div slot="trailing" class="flex items-center gap-1 pe-2">
+      <m3e-button :variant="state.paused ? 'filled' : 'tonal'" @click="setPaused(!state.paused)">
+        <svg slot="icon" class="icon" x-show="!state.paused"><use href="dist/icons.svg#i-pause"></use></svg>
+        <svg slot="icon" class="icon" x-show="state.paused" x-cloak><use href="dist/icons.svg#i-play_arrow"></use></svg>
+        <span x-text="state.paused ? 'Tiếp tục' : 'Tạm dừng'"></span>
+      </m3e-button>
+      <m3e-icon-button title="Cài đặt" aria-label="Cài đặt" @click="$refs.settings.show()">
+        <svg class="icon"><use href="dist/icons.svg#i-settings"></use></svg>
+      </m3e-icon-button>
+    </div>
+  </m3e-app-bar>
+
+  <main class="mx-auto flex max-w-6xl flex-col gap-6 px-4 pt-2 pb-16">
+
+    <div class="flex items-center gap-3 rounded-3xl bg-surface-high p-4" x-cloak x-show="state.paused">
+      <svg class="icon"><use href="dist/icons.svg#i-pause"></use></svg>
+      <span>Đang tạm dừng tải. Vẫn quét playlist được. Kiểm tra số bài "chờ tải" rồi bấm "Tiếp tục".</span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-3 rounded-3xl bg-surface-high p-4" x-cloak x-show="state.tubesync && !state.playlists.length">
+      <svg class="icon"><use href="dist/icons.svg#i-database"></use></svg>
+      <span class="min-w-0 flex-1">Tìm thấy dữ liệu TubeSync cũ. Nhập vào trước khi quét để không tải lại bài đã có.</span>
+      <m3e-button variant="filled" @click="previewImport">Xem trước</m3e-button>
+    </div>
+
+    <section class="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Tổng quan">
+      <div class="flex items-center justify-between gap-3 rounded-[2rem] bg-surface-container p-5">
+        <div><div class="display" x-text="state.counts.done || 0"></div><div class="mt-1 text-muted">Đã tải</div></div>
+        <span class="flex size-12 flex-none items-center justify-center rounded-2xl bg-surface-high">
+          <svg class="icon !size-6 text-primary"><use href="dist/icons.svg#i-download_done"></use></svg>
+        </span>
+      </div>
+      <div class="flex items-center justify-between gap-3 rounded-[2rem] bg-surface-container p-5">
+        <div><div class="display" x-text="state.counts.pending || 0"></div><div class="mt-1 text-muted">Chờ tải</div></div>
+        <span class="flex size-12 flex-none items-center justify-center rounded-2xl bg-surface-high">
+          <svg class="icon !size-6 text-muted"><use href="dist/icons.svg#i-schedule"></use></svg>
+        </span>
+      </div>
+      <div class="flex items-center justify-between gap-3 rounded-[2rem] bg-surface-container p-5">
+        <div><div class="display" x-text="state.active.length"></div><div class="mt-1 text-muted">Đang tải</div></div>
+        <span class="flex size-12 flex-none items-center justify-center rounded-2xl bg-surface-high">
+          <svg class="icon !size-6 text-muted"><use href="dist/icons.svg#i-downloading"></use></svg>
+        </span>
+      </div>
+      <div class="flex items-center justify-between gap-3 rounded-[2rem] bg-surface-container p-5">
+        <div><div class="display" x-text="state.counts.failed || 0"></div><div class="mt-1 text-muted">Lỗi</div></div>
+        <span class="flex size-12 flex-none items-center justify-center rounded-2xl bg-surface-high">
+          <svg class="icon !size-6" :class="state.counts.failed ? 'text-error' : 'text-muted'"><use href="dist/icons.svg#i-error"></use></svg>
+        </span>
+      </div>
+    </section>
+
+    <m3e-card variant="filled">
+      <div slot="content" class="flex flex-col gap-3 md:flex-row md:items-center">
+        <m3e-text-field class="min-w-0 md:flex-1" variant="outlined" label="Link playlist YouTube hoặc YouTube Music" clearable hide-subscript="always"
+          :value="draft.url" @input="draft.url = $event.target.value" @clear="draft.url = ''" @keydown.enter="addPlaylist"></m3e-text-field>
+        <m3e-dropdown class="md:w-44" variant="outlined" label="Định dạng" hide-subscript="always" :value="draft.codec" @change="draft.codec = $event.target.value">
+          <m3e-option value="opus">Opus (.ogg)</m3e-option>
+          <m3e-option value="m4a">AAC (.m4a)</m3e-option>
+        </m3e-dropdown>
+        <m3e-dropdown class="md:w-44" variant="outlined" label="Lịch đồng bộ" hide-subscript="always" :value="String(draft.interval)" @change="draft.interval = Number($event.target.value)">
+          <m3e-option value="0">Chỉ khi bấm</m3e-option>
+          <m3e-option value="60">Mỗi giờ</m3e-option>
+          <m3e-option value="180">Mỗi 3 giờ</m3e-option>
+          <m3e-option value="360">Mỗi 6 giờ</m3e-option>
+          <m3e-option value="720">Mỗi 12 giờ</m3e-option>
+          <m3e-option value="1440">Mỗi ngày</m3e-option>
+          <m3e-option value="4320">Mỗi 3 ngày</m3e-option>
+          <m3e-option value="10080">Mỗi tuần</m3e-option>
+        </m3e-dropdown>
+        <m3e-button variant="filled" size="medium" :disabled="busy" @click="addPlaylist">
+          <svg slot="icon" class="icon"><use href="dist/icons.svg#i-add"></use></svg>Thêm
+        </m3e-button>
+      </div>
+    </m3e-card>
+
+    <section x-cloak x-show="state.active.length">
+      <m3e-heading variant="headline" size="small" emphasized level="2" class="mb-3">Đang tải</m3e-heading>
+      <div class="segmented">
+        <template x-for="a in state.active" :key="a.trackId">
+          <div>
+            <img class="h-14 w-20 flex-none rounded-2xl object-cover" :src="thumb(a.videoId)" alt="">
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-medium" x-text="a.title"></p>
+              <p class="truncate text-xs text-muted" x-text="`${a.playlist} · ${describe(a.progress)}`"></p>
+              <m3e-linear-progress-indicator class="mt-2 w-full" variant="wavy" max="100"
+                :mode="a.progress.stage === 'downloading' ? 'determinate' : 'indeterminate'" :value="a.progress.percent"></m3e-linear-progress-indicator>
+            </div>
+            <m3e-icon-button variant="tonal" title="Dừng và bỏ qua" aria-label="Dừng và bỏ qua" @click="skip(a.trackId)">
+              <svg class="icon"><use href="dist/icons.svg#i-close"></use></svg>
+            </m3e-icon-button>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <div class="flex items-center gap-3 rounded-3xl bg-surface-high p-4" x-cloak x-show="state.job.name">
+      <m3e-loading-indicator class="size-10" x-show="state.job.running"></m3e-loading-indicator>
+      <span x-text="state.job.running ? `${state.job.name}: ${state.job.done}/${state.job.total}` : state.job.message"></span>
+    </div>
+
+    <section>
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <m3e-heading variant="headline" size="small" emphasized level="2" class="me-auto">Playlist</m3e-heading>
+        <m3e-button variant="text" x-show="state.tubesync" x-cloak @click="previewImport">
+          <svg slot="icon" class="icon"><use href="dist/icons.svg#i-database"></use></svg>Nhập từ TubeSync
+        </m3e-button>
+        <m3e-button variant="tonal" @click="repair(0)" :disabled="state.job.running">
+          <svg slot="icon" class="icon"><use href="dist/icons.svg#i-image"></use></svg>Bổ sung cover
+        </m3e-button>
+        <m3e-button variant="filled" @click="syncAll">
+          <svg slot="icon" class="icon"><use href="dist/icons.svg#i-sync"></use></svg>Đồng bộ tất cả
+        </m3e-button>
+      </div>
+
+      <div class="flex flex-col items-center gap-4 rounded-[2rem] bg-surface-low p-10 text-center text-muted" x-show="!state.playlists.length">
+        <div class="flex size-24 items-center justify-center rounded-[2rem] bg-surface-high">
+          <svg class="icon !size-10"><use href="dist/icons.svg#i-library_music"></use></svg>
+        </div>
+        <p>Chưa có playlist nào. Dán link ở trên để bắt đầu.</p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <template x-for="p in state.playlists" :key="p.id">
+          <m3e-card variant="filled" class="min-w-0">
+            <div slot="content" class="flex h-full min-w-0 flex-col gap-3">
+              <div class="flex items-start gap-3">
+                <div class="min-w-0 flex-1">
+                  <m3e-heading variant="title" size="large" emphasized level="3" class="truncate" x-text="p.name"></m3e-heading>
+                  <p class="truncate text-xs text-muted" x-text="p.folder"></p>
+                </div>
+                <span class="rounded-full border border-outline px-3 py-1 text-xs font-medium text-muted" x-text="p.options.codec === 'm4a' ? 'M4A' : 'OPUS'"></span>
+              </div>
+              <m3e-linear-progress-indicator class="w-full" :max="total(p) || 1" :value="p.counts.done || 0"></m3e-linear-progress-indicator>
+              <div class="flex flex-wrap gap-2 text-xs font-medium">
+                <span class="rounded-full bg-surface-high px-3 py-1" x-text="`${p.counts.done || 0}/${total(p)} đã tải`"></span>
+                <span class="rounded-full bg-surface-high px-3 py-1" x-show="p.counts.pending" x-text="`${p.counts.pending} chờ tải`"></span>
+                <span class="rounded-full bg-error-container px-3 py-1 text-on-error-container" x-show="p.counts.failed" x-text="`${p.counts.failed} lỗi`"></span>
+                <span class="rounded-full bg-surface-high px-3 py-1 text-muted" x-show="p.counts.skipped || p.counts.filtered" x-text="`${(p.counts.skipped || 0) + (p.counts.filtered || 0)} bỏ qua`"></span>
+              </div>
+              <p class="text-xs text-muted" x-text="syncText(p)"></p>
+              <p class="text-xs break-words text-error" x-show="p.lastError" x-text="p.lastError"></p>
+              <div class="mt-auto flex flex-wrap items-center justify-end gap-1">
+                <m3e-button variant="text" @click="openTracks(p)">
+                  <svg slot="icon" class="icon"><use href="dist/icons.svg#i-queue_music"></use></svg>Bài hát
+                </m3e-button>
+                <m3e-icon-button title="Cài đặt playlist" aria-label="Cài đặt playlist" @click="editPlaylist(p)">
+                  <svg class="icon"><use href="dist/icons.svg#i-tune"></use></svg>
+                </m3e-icon-button>
+                <m3e-icon-button title="Xoá playlist" aria-label="Xoá playlist" @click="askDelete(p)">
+                  <svg class="icon text-muted"><use href="dist/icons.svg#i-delete"></use></svg>
+                </m3e-icon-button>
+                <m3e-button variant="tonal" :disabled="p.scanning || p.queued" @click="sync(p.id)">
+                  <svg slot="icon" class="icon" :class="p.scanning && 'animate-spin'"><use href="dist/icons.svg#i-sync"></use></svg>Đồng bộ
+                </m3e-button>
+              </div>
+            </div>
+          </m3e-card>
+        </template>
+      </div>
+    </section>
+
+    <section x-cloak x-show="state.errors.length">
+      <div class="mb-3 flex items-center gap-2">
+        <m3e-heading variant="headline" size="small" emphasized level="2" class="me-auto">Lỗi</m3e-heading>
+        <m3e-button variant="tonal" @click="retryAll">
+          <svg slot="icon" class="icon"><use href="dist/icons.svg#i-replay"></use></svg>Thử lại tất cả
+        </m3e-button>
+      </div>
+      <div class="segmented">
+        <template x-for="t in state.errors" :key="t.id">
+          <div class="flex-wrap">
+            <svg class="icon text-error"><use href="dist/icons.svg#i-warning"></use></svg>
+            <div class="min-w-0 flex-1 basis-60">
+              <p class="truncate font-medium" x-text="t.title || t.videoId"></p>
+              <p class="text-xs break-words text-error" x-text="t.error"></p>
+              <p class="text-xs text-muted" x-text="t.status === 'pending' ? `${t.playlist} · tự thử lại ${ago(t.retryAt)}` : t.playlist"></p>
+            </div>
+            <m3e-button variant="tonal" @click="retry(t.id)">Thử lại</m3e-button>
+            <m3e-button variant="text" @click="skip(t.id)">Bỏ qua</m3e-button>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <section x-cloak x-show="state.recent.length">
+      <m3e-heading variant="headline" size="small" emphasized level="2" class="mb-3">Vừa tải xong</m3e-heading>
+      <div class="segmented">
+        <template x-for="t in state.recent" :key="t.id">
+          <div>
+            <img class="h-14 w-20 flex-none rounded-2xl object-cover" :src="thumb(t.videoId)" alt="">
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-medium" x-text="t.title"></p>
+              <p class="truncate text-xs text-muted" x-text="`${t.playlist} · ${bytes(t.size)} · ${ago(t.downloadedAt)}`"></p>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+  </main>
+
+  <m3e-dialog class="dialog-wide" x-ref="tracks" dismissible>
+    <span slot="header" x-text="list.playlist.name"></span>
+    <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-2 sm:flex-row">
+        <m3e-text-field class="min-w-0 sm:flex-1" variant="outlined" label="Tìm bài hát" hide-subscript="always"
+          :value="list.q" @input.debounce.300ms="list.q = $event.target.value; loadTracks()"></m3e-text-field>
+        <m3e-dropdown class="sm:w-60" variant="outlined" label="Trạng thái" hide-subscript="always" :value="list.status || 'all'"
+          @change="list.status = $event.target.value === 'all' ? '' : $event.target.value; loadTracks()">
+          <m3e-option value="all">Tất cả</m3e-option>
+          <m3e-option value="done">Đã tải</m3e-option>
+          <m3e-option value="pending">Chờ tải</m3e-option>
+          <m3e-option value="failed">Lỗi</m3e-option>
+          <m3e-option value="skipped">Bỏ qua</m3e-option>
+          <m3e-option value="filtered">Bị lọc</m3e-option>
+          <m3e-option value="unavailable">Không còn trên YouTube</m3e-option>
+        </m3e-dropdown>
+      </div>
+      <div class="segmented">
+        <template x-for="t in list.tracks" :key="t.id">
+          <div>
+            <span class="w-20 flex-none rounded-full py-1 text-center text-xs font-semibold" :class="statusClass[t.status] || 'bg-surface-high text-muted'" x-text="statusText[t.status]"></span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate" x-text="t.title || t.videoId"></p>
+              <p class="truncate text-xs text-muted" x-text="[t.uploader, t.removed ? 'đã gỡ khỏi playlist' : '', t.error].filter(Boolean).join(' · ')"></p>
+            </div>
+            <m3e-button variant="tonal" size="extra-small" x-show="t.status !== 'downloading' && (t.status !== 'done' || t.error)" @click="retry(t.id)">Tải</m3e-button>
+            <m3e-button variant="text" size="extra-small" x-show="t.status === 'pending' || t.status === 'failed'" @click="skip(t.id)">Bỏ qua</m3e-button>
+          </div>
+        </template>
+      </div>
+    </div>
+    <div slot="actions" end>
+      <m3e-button variant="text" @click="repair(list.playlist.id)">Bổ sung cover</m3e-button>
+      <m3e-button variant="filled" @click="$refs.tracks.hide()">Đóng</m3e-button>
+    </div>
+  </m3e-dialog>
+
+  <m3e-dialog class="dialog-wide" x-ref="edit">
+    <span slot="header" x-text="edit.name"></span>
+    <div class="flex flex-col gap-3">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <m3e-dropdown variant="outlined" label="Định dạng" hide-subscript="always" :value="edit.options.codec || 'opus'" @change="edit.options.codec = $event.target.value">
+          <m3e-option value="opus">Opus (.ogg)</m3e-option>
+          <m3e-option value="m4a">AAC (.m4a)</m3e-option>
+        </m3e-dropdown>
+        <m3e-dropdown variant="outlined" label="Lịch đồng bộ" hide-subscript="always" :value="String(edit.options.interval ?? 1440)" @change="edit.options.interval = Number($event.target.value)">
+          <m3e-option value="0">Chỉ khi bấm</m3e-option>
+          <m3e-option value="60">Mỗi giờ</m3e-option>
+          <m3e-option value="180">Mỗi 3 giờ</m3e-option>
+          <m3e-option value="360">Mỗi 6 giờ</m3e-option>
+          <m3e-option value="720">Mỗi 12 giờ</m3e-option>
+          <m3e-option value="1440">Mỗi ngày</m3e-option>
+          <m3e-option value="4320">Mỗi 3 ngày</m3e-option>
+          <m3e-option value="10080">Mỗi tuần</m3e-option>
+        </m3e-dropdown>
+      </div>
+      <m3e-text-field variant="outlined" label="Mẫu tên file (kiểu TubeSync)" hide-subscript="always" :value="edit.options.template || ''" @input="edit.options.template = $event.target.value"></m3e-text-field>
+      <div class="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+        <template x-for="f in flags" :key="f.key">
+          <label class="flex cursor-pointer items-center justify-between gap-3 py-1">
+            <span x-text="f.label"></span>
+            <m3e-switch icons="selected" :checked="!!edit.options[f.key]" @change="edit.options[f.key] = $event.target.checked"></m3e-switch>
+          </label>
+        </template>
+      </div>
+      <m3e-text-field variant="outlined" label="SponsorBlock: cắt đoạn (all, music_offtopic…; trống là tắt)" hide-subscript="always" :value="edit.options.sponsorBlock || ''" @input="edit.options.sponsorBlock = $event.target.value"></m3e-text-field>
+      <m3e-text-field variant="outlined" label="Lọc tiêu đề (regex, trống là lấy hết)" hide-subscript="always" :value="edit.options.filterText || ''" @input="edit.options.filterText = $event.target.value"></m3e-text-field>
+      <label class="flex cursor-pointer items-center justify-between gap-3 py-1">
+        <span>Bỏ bài khớp bộ lọc thay vì giữ</span>
+        <m3e-switch icons="selected" :checked="!!edit.options.filterInvert" @change="edit.options.filterInvert = $event.target.checked"></m3e-switch>
+      </label>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <m3e-text-field type="number" variant="outlined" label="Ngắn nhất (giây)" hide-subscript="always" :value="String(edit.options.minSeconds || 0)" @input="edit.options.minSeconds = Number($event.target.value)"></m3e-text-field>
+        <m3e-text-field type="number" variant="outlined" label="Dài nhất (giây)" hide-subscript="always" :value="String(edit.options.maxSeconds || 0)" @input="edit.options.maxSeconds = Number($event.target.value)"></m3e-text-field>
+        <m3e-text-field type="number" variant="outlined" label="Chỉ bài mới (ngày)" hide-subscript="always" :value="String(edit.options.capDays || 0)" @input="edit.options.capDays = Number($event.target.value)"></m3e-text-field>
+      </div>
+    </div>
+    <div slot="actions" end>
+      <m3e-button variant="text" @click="$refs.edit.hide()">Huỷ</m3e-button>
+      <m3e-button variant="filled" @click="savePlaylist">Lưu</m3e-button>
+    </div>
+  </m3e-dialog>
+
+  <m3e-dialog x-ref="remove" alert>
+    <span slot="header">Xoá playlist</span>
+    <p>Xoá "<span x-text="doomed.name"></span>" khỏi danh sách đồng bộ?</p>
+    <label class="mt-4 flex cursor-pointer items-center justify-between gap-3">
+      <span>Xoá luôn file nhạc đã tải trên ổ (không khôi phục được)</span>
+      <m3e-switch icons="selected" :checked="doomed.files" @change="doomed.files = $event.target.checked"></m3e-switch>
+    </label>
+    <div slot="actions" end>
+      <m3e-button variant="text" @click="$refs.remove.hide()">Huỷ</m3e-button>
+      <m3e-button variant="filled" @click="deletePlaylist">Xoá</m3e-button>
+    </div>
+  </m3e-dialog>
+
+  <m3e-dialog x-ref="settings" dismissible>
+    <span slot="header">Cài đặt</span>
+    <div class="flex flex-col gap-4">
+      <m3e-dropdown variant="outlined" label="Số bài tải cùng lúc (nhiều dễ bị YouTube chặn)" hide-subscript="always" :value="String(state.concurrency)" @change="setConcurrency($event.target.value)">
+        <m3e-option value="1">1</m3e-option>
+        <m3e-option value="2">2</m3e-option>
+        <m3e-option value="3">3</m3e-option>
+      </m3e-dropdown>
+      <p class="text-sm">Cookies YouTube, cho playlist riêng tư hoặc khi bị đòi đăng nhập:
+        <strong x-text="state.cookies ? 'đã có' : 'chưa có'"></strong></p>
+      <textarea class="min-h-28 w-full rounded-2xl border border-outline bg-surface-container p-3 font-mono text-xs" x-model="cookies" placeholder="Dán nội dung cookies.txt" aria-label="Nội dung cookies.txt"></textarea>
+      <div class="flex gap-2">
+        <m3e-button variant="tonal" @click="saveCookies" :disabled="!cookies">Lưu cookies</m3e-button>
+        <m3e-button variant="text" @click="deleteCookies" x-show="state.cookies">Xoá</m3e-button>
+      </div>
+    </div>
+    <div slot="actions" end>
+      <m3e-button variant="filled" @click="$refs.settings.hide()">Đóng</m3e-button>
+    </div>
+  </m3e-dialog>
+
+  <m3e-dialog class="dialog-wide" x-ref="import">
+    <span slot="header" x-text="report.applied ? 'Đã nhập từ TubeSync' : 'Xem trước dữ liệu TubeSync'"></span>
+    <div class="flex flex-col gap-3">
+      <div class="segmented">
+        <template x-for="s in report.sources" :key="s.name">
+          <div class="flex-col !items-stretch">
+            <div>
+              <p class="font-semibold" x-text="s.name"></p>
+              <p class="text-xs text-muted" x-text="s.folder"></p>
+            </div>
+            <dl class="grid grid-cols-4 gap-2 text-center text-xs">
+              <div class="rounded-2xl bg-surface-high py-2"><dd class="text-xl font-bold" x-text="s.done"></dd><dt>Đã có file</dt></div>
+              <div class="rounded-2xl py-2" :class="s.missing ? 'bg-error-container text-on-error-container' : 'bg-surface-high'"><dd class="text-xl font-bold" x-text="s.missing"></dd><dt>Thiếu file</dt></div>
+              <div class="rounded-2xl bg-surface-high py-2"><dd class="text-xl font-bold" x-text="s.skipped"></dd><dt>Bỏ qua</dt></div>
+              <div class="rounded-2xl bg-surface-high py-2"><dd class="text-xl font-bold" x-text="s.pending"></dd><dt>Chờ tải</dt></div>
+            </dl>
+            <template x-for="w in s.warnings" :key="w"><p class="text-xs text-muted" x-text="w"></p></template>
+          </div>
+        </template>
+      </div>
+      <p class="text-sm text-muted" x-show="!report.applied">Sau khi nhập, app ở trạng thái tạm dừng để bạn kiểm tra trước khi tải. Database cũ không bị sửa.</p>
+    </div>
+    <div slot="actions" end>
+      <m3e-button variant="text" @click="$refs.import.hide()">Đóng</m3e-button>
+      <m3e-button variant="filled" x-show="!report.applied" :disabled="busy" @click="applyImport">Nhập dữ liệu</m3e-button>
+    </div>
+  </m3e-dialog>
+</div>
+</m3e-theme>
+</body>
+</html>

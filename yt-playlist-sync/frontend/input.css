@@ -1,0 +1,88 @@
+@import "tailwindcss" source(none);
+@source "../web/index.html";
+@source "../web/app.js";
+
+/* Tailwind colors follow the Material tokens which m3e-theme generates */
+@theme inline {
+  --color-surface: var(--md-sys-color-surface);
+  --color-surface-low: var(--md-sys-color-surface-container-low);
+  --color-surface-container: var(--md-sys-color-surface-container);
+  --color-surface-high: var(--md-sys-color-surface-container-high);
+  --color-on-surface: var(--md-sys-color-on-surface);
+  --color-muted: var(--md-sys-color-on-surface-variant);
+  --color-outline: var(--md-sys-color-outline-variant);
+  --color-primary: var(--md-sys-color-primary);
+  --color-primary-container: var(--md-sys-color-primary-container);
+  --color-on-primary-container: var(--md-sys-color-on-primary-container);
+  --color-secondary-container: var(--md-sys-color-secondary-container);
+  --color-on-secondary-container: var(--md-sys-color-on-secondary-container);
+  --color-tertiary: var(--md-sys-color-tertiary);
+  --color-tertiary-container: var(--md-sys-color-tertiary-container);
+  --color-on-tertiary-container: var(--md-sys-color-on-tertiary-container);
+  --color-error: var(--md-sys-color-error);
+  --color-error-container: var(--md-sys-color-error-container);
+  --color-on-error-container: var(--md-sys-color-on-error-container);
+  --font-sans: "Google Sans Flex Variable", system-ui, sans-serif;
+}
+
+body {
+  font-family: var(--font-sans);
+  min-height: 100vh;
+}
+
+[x-cloak] { display: none !important; }
+
+/* nothing to show until the components exist */
+:not(:defined) { visibility: hidden; }
+
+.icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  fill: currentColor;
+}
+
+m3e-app-bar {
+  --m3e-app-bar-container-color: var(--md-sys-color-surface);
+  --m3e-app-bar-container-color-on-scroll: var(--md-sys-color-surface-container);
+}
+
+/* the bar lines up with the content below it */
+m3e-app-bar { padding-inline: max(0px, calc((100% - 72rem) / 2)); background: var(--md-sys-color-surface); }
+
+m3e-card {
+  --m3e-card-shape: 1.75rem;
+  --m3e-filled-card-container-color: var(--md-sys-color-surface-container);
+}
+
+m3e-dialog { --m3e-dialog-container-color: var(--md-sys-color-surface-container-low); }
+
+/* fields fill their row unless a utility class says otherwise */
+@layer components {
+  m3e-text-field, m3e-dropdown { width: 100%; }
+}
+
+.dialog-wide { --m3e-dialog-max-width: min(52rem, 94vw); --m3e-dialog-width: 52rem; }
+
+/* headline numbers: the rounded, emphasized side of the variable font */
+.display {
+  font-size: clamp(2rem, 6vw, 3.25rem);
+  line-height: 1;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Material 3 Expressive list: separate tiles, rounder at both ends */
+.segmented { display: flex; flex-direction: column; gap: 2px; }
+.segmented > :not(template) {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.375rem;
+  background: var(--md-sys-color-surface-container);
+}
+m3e-dialog .segmented > :not(template) { background: var(--md-sys-color-surface-container-high); }
+.segmented > template + * { border-start-start-radius: 1.25rem; border-start-end-radius: 1.25rem; }
+.segmented > :last-child { border-end-start-radius: 1.25rem; border-end-end-radius: 1.25rem; }
