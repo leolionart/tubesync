@@ -32,62 +32,76 @@
 
 ## Cài đặt
 
-Máy chủ Linux x86_64 có Docker và Docker Compose. Chỉ cần hai file,
-[`compose.yaml`](compose.yaml) và [`.env.example`](.env.example):
+Dán vào `compose.yaml`, sửa ba đường dẫn bên trái cho đúng máy chủ của bạn:
+
+```yaml
+services:
+  yt-playlist-sync:
+    image: ghcr.io/leolionart/yt-playlist-sync:latest
+    container_name: yt-playlist-sync
+    restart: unless-stopped
+    ports:
+      - 4848:8080
+    volumes:
+      - /volume1/docker/config/yt-playlist-sync:/data   # dữ liệu của app
+      - /volume2/Download/youtube:/downloads            # thư mục nhạc
+      - /volume1/docker/config/tubesync:/tubesync:ro    # TubeSync cũ, chỉ để nhập dữ liệu
+    environment:
+      - TZ=Asia/Saigon
+      - PUID=1000
+      - PGID=1000
+```
 
 ```bash
-mkdir yt-playlist-sync && cd yt-playlist-sync
-curl -fLO https://raw.githubusercontent.com/leolionart/tubesync/main/compose.yaml
-curl -fL -o .env https://raw.githubusercontent.com/leolionart/tubesync/main/.env.example
-nano .env               # điền APP_PASSWORD, PUID, PGID, MUSIC_DIR
+mkdir -p /volume1/docker/config/yt-playlist-sync
 docker compose up -d
 ```
 
-Mở `http://<máy chủ>:8080`, đăng nhập, dán link playlist rồi bấm **Thêm**.
+Mở `http://<máy chủ>:4848`, dán link playlist rồi bấm **Thêm**. Đang dùng TubeSync
+thì làm theo mục [Chuyển từ TubeSync](#chuyển-từ-tubesync) trước khi thêm playlist.
 
-### Cấu hình trong `.env`
-
-| Biến | Mặc định | Ý nghĩa |
-| --- | --- | --- |
-| `APP_PASSWORD` | (bắt buộc) | Mật khẩu giao diện |
-| `APP_USER` | `admin` | Tên đăng nhập |
-| `PORT` | `8080` | Cổng trên máy chủ |
-| `TZ` | `Asia/Ho_Chi_Minh` | Múi giờ |
-| `PUID`, `PGID` | `1000` | Chủ sở hữu file nhạc (xem bằng lệnh `id`) |
-| `UMASK` | `022` | Quyền của file mới |
-| `MUSIC_DIR` | `./music` | Thư mục nhạc, bên trong có `audio/` |
-| `DATA_DIR` | `./data` | Database, cookie và cache của app |
-| `TUBESYNC_CONFIG_DIR` | `./tubesync-config` | Thư mục `/config` của TubeSync cũ, chỉ cần khi nhập |
-| `DOWNLOAD_DELAY_SECONDS` | `10` | Số giây nghỉ giữa hai bài |
-| `COMPOSE_PROFILES`, `POT_BASE_URL` | (trống) | Bật dịch vụ PO token, xem [Khi YouTube chặn](#khi-youtube-chặn) |
-
-Nếu truy cập từ Internet, hãy đặt app sau reverse proxy có HTTPS (đăng nhập dùng basic auth).
-
-### Cập nhật
+Cập nhật (image được build lại hằng tuần với `yt-dlp` mới nhất):
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-Image được build lại hằng tuần với `yt-dlp` mới nhất.
+### Tuỳ chọn thêm
+
+Không bắt buộc, thêm vào `environment` khi cần:
+
+| Biến | Ý nghĩa |
+| --- | --- |
+| `APP_PASSWORD` | Đặt mật khẩu cho giao diện (tên đăng nhập `admin`, đổi bằng `APP_USER`) |
+| `DOWNLOAD_DELAY_SECONDS` | Số giây nghỉ giữa hai bài, mặc định 10 |
+| `UMASK` | Quyền của file mới, mặc định `022` |
+
+Mặc định giao diện **không có mật khẩu**: ai vào được cổng 4848 đều điều khiển
+được app, kể cả xoá playlist kèm file. Nếu mở ra Internet, hãy đặt `APP_PASSWORD`
+và dùng reverse proxy có HTTPS.
 
 ## Chuyển từ TubeSync
 
 Chỉ hỗ trợ TubeSync dùng **SQLite** (mặc định, file `db.sqlite3`).
 
 1. Sao lưu thư mục config và thư mục nhạc.
-2. Dừng TubeSync. Không chạy song song hai app.
-3. Trong `.env`: `MUSIC_DIR` là thư mục TubeSync đang gắn vào `/downloads`,
-   `TUBESYNC_CONFIG_DIR` là thư mục đang gắn vào `/config`.
-   Dùng cùng `PUID`/`PGID` với TubeSync.
+2. Dừng TubeSync (`docker stop tubesync`) và bỏ service cũ khỏi compose.
+   Không chạy song song hai app.
+3. Trong compose mới: `/downloads` giữ đúng thư mục TubeSync đang dùng,
+   `/tubesync` trỏ vào thư mục `/config` của TubeSync, `PUID`/`PGID` như cũ.
 4. `docker compose up -d`, mở giao diện, bấm **Nhập từ TubeSync**.
-5. Xem trước: ô **Thiếu file** phải bằng 0. Nếu không, `MUSIC_DIR` đang sai.
+5. Xem trước: ô **Thiếu file** phải bằng 0. Nếu không, đường dẫn `/downloads` đang sai.
 6. Bấm **Nhập dữ liệu**. App tự chuyển sang tạm dừng.
 7. Bấm **Đồng bộ tất cả**, chờ quét xong, xem số bài **Chờ tải**. Số này chỉ nên
    gồm bài mới và bài TubeSync chưa tải.
 8. Bấm **Tiếp tục**.
 
-Database cũ được gắn chỉ đọc và app làm việc trên bản sao.
+Database cũ được gắn chỉ đọc và app làm việc trên bản sao. Nhập xong có thể bỏ dòng
+`/tubesync` khỏi compose.
+
+Đã thử với TubeSync `v0.13.7` và bản mới. Hai bản đặt tên file khác nhau
+(`v0.13.7` bỏ dấu tiếng Việt), app tự nhận ra và đặt tên bài mới theo đúng bản bạn
+đang dùng.
 
 ### Giữ lại gì
 
@@ -116,12 +130,15 @@ Với lỗi "Sign in to confirm you're not a bot":
 
 - Cập nhật image (xem [Cập nhật](#cập-nhật)).
 - Tải cookie lên trong phần cài đặt của giao diện.
-- Hoặc bật dịch vụ PO token trong `.env`, rồi chạy lại `docker compose up -d`:
+- Hoặc chạy thêm dịch vụ PO token: thêm service dưới đây vào compose, và thêm
+  `- POT_BASE_URL=http://pot:4416` vào `environment` của app.
 
-  ```
-  COMPOSE_PROFILES=pot
-  POT_BASE_URL=http://pot:4416
-  ```
+```yaml
+  pot:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    restart: unless-stopped
+    init: true
+```
 
 ## Phát triển
 
@@ -130,7 +147,7 @@ Một binary Go, `yt-dlp` + `ffmpeg`, SQLite; giao diện dùng Material 3
 
 ```bash
 docker build -t yt-playlist-sync:local .   # build giao diện, go vet, go test
-IMAGE=yt-playlist-sync:local docker compose up -d
+docker run --rm -p 8080:8080 -v "$PWD/data:/data" -v "$PWD/music:/downloads" yt-playlist-sync:local
 ```
 
 `testdata/tubesync.*` do chính TubeSync sinh ra (`scripts/tubesync_fixture.py`),

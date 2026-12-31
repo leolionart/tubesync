@@ -229,6 +229,11 @@ func (e *Engine) Import(path string, apply bool) (ImportReport, error) {
 			return report, err
 		}
 	}
+	// TubeSync 0.13 keeps metadata in a column, later versions in a table of its own
+	tables, err := records(db, `SELECT name FROM sqlite_master WHERE name='sync_media_metadata'`)
+	if err != nil {
+		return report, err
+	}
 	for _, s := range sources {
 		if strings.HasSuffix(s.str("key"), "/deleted") {
 			continue
@@ -241,6 +246,7 @@ func (e *Engine) Import(path string, apply bool) (ImportReport, error) {
 			continue
 		}
 		key, options := importOptions(s, &item.Warnings)
+		options.LegacyNames = len(tables) == 0
 		media, err := records(db, `SELECT * FROM sync_media WHERE source_id=?`, s.str("uuid"))
 		if err != nil {
 			return report, err

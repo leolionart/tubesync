@@ -434,6 +434,7 @@ func (e *Engine) fetch(ctx context.Context, p Playlist, t *Track, report func(fu
 	name, err := fileName(p.Options.Template, nameFields{
 		Source: p.Name, Title: t.Title, VideoID: t.VideoID, Uploader: t.Uploader,
 		Codec: p.Options.Codec, PlaylistTitle: info.PlaylistTitle, Date: uploadTime(t.Meta), Order: order,
+		Legacy: p.Options.LegacyNames,
 	})
 	if err != nil {
 		return err

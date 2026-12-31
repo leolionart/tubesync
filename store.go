@@ -29,6 +29,8 @@ type Options struct {
 	WriteNFO      bool   `json:"writeNfo"`
 	WriteJSON     bool   `json:"writeJson"`
 	FolderArt     bool   `json:"folderArt"`
+	// name new files the way TubeSync 0.13 did, set when importing from it
+	LegacyNames bool `json:"legacyNames"`
 }
 
 func defaultOptions() Options {

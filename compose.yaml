@@ -1,66 +1,15 @@
-# Đồng bộ nhạc từ playlist YouTube.
-#
-#   1. Lưu file này và file .env cạnh nhau (mẫu: .env.example)
-#   2. docker compose up -d
-#   3. Mở http://<máy chủ>:8080
-#
-# Chỉ APP_PASSWORD là bắt buộc, còn lại đều có giá trị mặc định.
-
-name: yt-playlist-sync
-
 services:
-  app:
-    image: ${IMAGE:-ghcr.io/leolionart/yt-playlist-sync:latest}
+  yt-playlist-sync:
+    image: ghcr.io/leolionart/yt-playlist-sync:latest
     container_name: yt-playlist-sync
     restart: unless-stopped
     ports:
-      - "${PORT:-8080}:8080"
-    environment:
-      TZ: ${TZ:-Asia/Ho_Chi_Minh}
-      # chủ sở hữu file nhạc trên máy chủ, xem bằng lệnh "id"
-      PUID: ${PUID:-1000}
-      PGID: ${PGID:-1000}
-      UMASK: ${UMASK:-022}
-      # đăng nhập giao diện web
-      APP_USER: ${APP_USER:-admin}
-      APP_PASSWORD: ${APP_PASSWORD:?Hãy đặt APP_PASSWORD trong file .env}
-      # số giây nghỉ giữa hai bài, tăng lên nếu hay bị YouTube chặn
-      DOWNLOAD_DELAY_SECONDS: ${DOWNLOAD_DELAY_SECONDS:-10}
-      # để trống nếu không dùng dịch vụ "pot" bên dưới
-      POT_BASE_URL: ${POT_BASE_URL:-}
+      - 4848:8080
     volumes:
-      # database, cookies và cache của app
-      - ${DATA_DIR:-./data}:/data
-      # thư mục nhạc, bên trong có "audio/". Đang dùng TubeSync thì là thư mục
-      # TubeSync gắn vào /downloads
-      - ${MUSIC_DIR:-./music}:/downloads
-      # thư mục /config của TubeSync cũ, gắn chỉ đọc để nhập dữ liệu.
-      # Nhập xong có thể xoá dòng này
-      - ${TUBESYNC_CONFIG_DIR:-./tubesync-config}:/tubesync:ro
-    healthcheck:
-      test: ["CMD", "yt-playlist-sync", "healthcheck"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-    stop_grace_period: 30s
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  # Tuỳ chọn: dùng khi YouTube đòi "confirm you're not a bot".
-  # Trong .env đặt COMPOSE_PROFILES=pot và POT_BASE_URL=http://pot:4416
-  pot:
-    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
-    profiles: [pot]
-    restart: unless-stopped
-    init: true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+      - /volume1/docker/config/yt-playlist-sync:/data   # dữ liệu của app
+      - /volume2/Download/youtube:/downloads            # thư mục nhạc
+      - /volume1/docker/config/tubesync:/tubesync:ro    # TubeSync cũ, chỉ để nhập dữ liệu
+    environment:
+      - TZ=Asia/Saigon
+      - PUID=1000
+      - PGID=1000

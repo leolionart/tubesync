@@ -23,8 +23,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 FROM denoland/deno:bin AS deno
 
 FROM python:3.13-slim
+# tzdata-legacy: old zone names such as Asia/Saigon, common in existing setups
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg gosu tini && \
+    apt-get install -y --no-install-recommends ffmpeg gosu tini tzdata-legacy && \
     rm -rf /var/lib/apt/lists/*
 # yt-dlp needs a JavaScript runtime to get past YouTube's challenges
 COPY --from=deno /deno /usr/local/bin/deno

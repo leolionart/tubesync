@@ -19,7 +19,24 @@ const defaultTemplate = "{yyyy_mm_dd}_{source}_{title}_{key}_{format}.{ext}"
 
 // slugify is Django's slugify(allow_unicode=True).
 func slugify(value string) string {
-	value = strings.ToLower(norm.NFKC.String(value))
+	return dashed(strings.ToLower(norm.NFKC.String(value)))
+}
+
+// asciiSlug is Django's slugify(), which TubeSync 0.13 used: accents are
+// dropped, and so is every letter without an ASCII base, "đ" included.
+func asciiSlug(value string) string {
+	return dashed(strings.ToLower(strings.Map(func(r rune) rune {
+		if r > unicode.MaxASCII {
+			return -1
+		}
+		if r >= 0x1c && r <= 0x1f {
+			return ' '
+		}
+		return r
+	}, norm.NFKD.String(value))))
+}
+
+func dashed(value string) string {
 	var b strings.Builder
 	dash := false
 	for _, r := range value {
@@ -119,6 +136,7 @@ type nameFields struct {
 	Source, Title, VideoID, Uploader, Codec, PlaylistTitle string
 	Date                                                   time.Time
 	Order                                                  int
+	Legacy                                                 bool // TubeSync 0.13
 }
 
 func extension(codec string) string {
@@ -151,6 +169,12 @@ func fileName(template string, f nameFields) (string, error) {
 	}
 	// the month is zero padded to three digits by "yyyy_0mm_dd"
 	values["yyyy_0mm_dd"] = fmt.Sprintf("%s-0%s-%s", values["yyyy"], values["mm"], values["dd"])
+	if f.Legacy {
+		values["source"] = firstRunes(asciiSlug(ampersand.Replace(strings.ReplaceAll(f.Source, "_", "-"))), 80)
+		values["title"] = firstRunes(asciiSlug(ampersand.Replace(strings.ReplaceAll(f.Title, "_", "-"))), 80)
+		values["format"] = acodec
+		values["uploader"] = strings.ReplaceAll(f.Uploader, "/", "")
+	}
 	var unknown []string
 	result := placeholder.ReplaceAllStringFunc(template, func(m string) string {
 		value, ok := values[m[1:len(m)-1]]

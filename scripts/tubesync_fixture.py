@@ -45,19 +45,24 @@ SOURCES = [
 
 expected = []
 for number, (key, name, directory, acodec, template) in enumerate(SOURCES):
+    if not hasattr(Media, 'download_finished'):
+        # {video_order} is newer, and 0.13 does not shorten long names
+        template = template.replace('{video_order} - ', '').replace(' {title_full} {title_full}', ' {title_full}')
     source = Source.objects.create(
         key=key, name=name, directory=directory, source_type='p', source_resolution='audio',
         source_acodec=acodec, media_format=template, index_schedule=86400,
         embed_metadata=False, embed_thumbnail=False, write_nfo=True,
     )
     for index, title in enumerate(TITLES):
+        if not hasattr(Media, 'download_finished'):
+            title = title[:80]  # 0.13 fails on file names over 255 bytes
         video = f's{number}song{index:05}'
         published = datetime(2023, 12, 25, tzinfo=timezone.utc) + timedelta(days=index * 3)
         media = Media.objects.create(
             source=source, key=video, title=title[:200], duration=200, published=published,
         )
         codec = 'opus' if acodec == 'OPUS' else 'mp4a.40.2'
-        media.ingest_metadata({
+        info = {
             'id': video, 'extractor_key': 'Youtube', 'title': title, 'uploader': f'Ca Sĩ: {index}',
             'upload_date': published.strftime('%Y%m%d'), 'description': 'Mô tả\ndòng hai',
             'categories': ['Music'], 'thumbnail': f'https://i.ytimg.com/vi/{video}/maxresdefault.jpg',
@@ -66,17 +71,31 @@ for number, (key, name, directory, acodec, template) in enumerate(SOURCES):
                 'ext': 'webm' if acodec == 'OPUS' else 'm4a', 'acodec': codec, 'vcodec': 'none',
                 'abr': 130, 'tbr': 130, 'asr': 48000,
             }],
-        })
-        # as TubeSync's download_media_metadata task leaves it
-        media.metadata = media.metadata_dumps(arg_dict={'_using_table': True})
+        }
+        # as TubeSync's download_media_metadata task leaves it; newer versions
+        # keep it in a table of its own, older ones (0.13) in a column
+        if hasattr(media, 'ingest_metadata'):
+            media.ingest_metadata(info)
+            media.metadata = media.metadata_dumps(arg_dict={'_using_table': True})
+        else:
+            media.metadata = json.dumps(info)
         media.save()
         media = Media.objects.get(pk=media.pk)
         path = media.filepath
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b'audio')
-        media.download_finished('251', source.extension, path)
-        media.save()
-        media.rename_files()
+        if hasattr(media, 'download_finished'):
+            media.download_finished('251', source.extension, path)
+            media.save()
+            media.rename_files()
+        else:
+            # what the download_media task of TubeSync 0.13 does
+            media.media_file.name = str(source.type_directory_path / media.filename)
+            media.downloaded = True
+            media.download_date = datetime.now(timezone.utc)
+            media.downloaded_format = 'audio'
+            media.downloaded_audio_codec = codec
+            media.save()
         media = Media.objects.get(pk=media.pk)
         assert os.path.exists(media.media_file.path), media.media_file.name
         expected.append({
@@ -94,7 +113,8 @@ for number, (key, name, directory, acodec, template) in enumerate(SOURCES):
         media = Media.objects.create(source=source, key=video, title=video, duration=200)
         Media.objects.filter(pk=media.pk).update(**fields)
 
-shutil.copyfile('/config/db.sqlite3', '/out/tubesync.sqlite3')
-with open('/out/tubesync.json', 'w') as f:
+output = '/out/tubesync' if hasattr(Media, 'download_finished') else '/out/tubesync013'
+shutil.copyfile('/config/db.sqlite3', output + '.sqlite3')
+with open(output + '.json', 'w') as f:
     json.dump(expected, f, ensure_ascii=False, indent=1)
 print(len(expected), 'files')
