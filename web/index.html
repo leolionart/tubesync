@@ -23,7 +23,7 @@
       <m3e-button :variant="state.paused ? 'filled' : 'tonal'" @click="setPaused(!state.paused)">
         <svg slot="icon" class="icon" x-show="!state.paused"><use href="dist/icons.svg#i-pause"></use></svg>
         <svg slot="icon" class="icon" x-show="state.paused" x-cloak><use href="dist/icons.svg#i-play_arrow"></use></svg>
-        <span x-text="state.paused ? 'Tiếp tục' : 'Tạm dừng'"></span>
+        <span class="max-sm:sr-only" x-text="state.paused ? 'Tiếp tục' : 'Tạm dừng'"></span>
       </m3e-button>
       <m3e-icon-button title="Cài đặt" aria-label="Cài đặt" @click="$refs.settings.show()">
         <svg class="icon"><use href="dist/icons.svg#i-settings"></use></svg>

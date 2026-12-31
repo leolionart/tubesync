@@ -6,3 +6,4 @@ tubesync-config
 .env
 frontend/node_modules
 web/dist
+docs
