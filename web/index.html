@@ -162,6 +162,7 @@
                 <span class="rounded-full bg-surface-high px-3 py-1 text-muted" x-show="p.counts.duplicate" x-text="`${p.counts.duplicate} trùng`"></span>
               </div>
               <p class="text-xs text-muted" x-text="syncText(p)"></p>
+              <p class="text-xs break-words text-muted" x-show="p.notice && !p.lastError" x-text="p.notice"></p>
               <p class="text-xs break-words text-error" x-show="p.lastError" x-text="p.lastError"></p>
               <div class="mt-auto flex flex-wrap items-center justify-end gap-1">
                 <m3e-button variant="text" @click="openTracks(p)">
@@ -288,12 +289,14 @@
           <m3e-option value="missing">Thiếu file</m3e-option>
           <m3e-option value="filtered">Bị lọc</m3e-option>
           <m3e-option value="unavailable">Mất trên YouTube</m3e-option>
+          <m3e-option value="removed">Đã bỏ khỏi playlist</m3e-option>
         </m3e-dropdown>
       </div>
       <div class="flex flex-col items-center gap-3 py-6 text-center" role="status" x-show="loading === 'aside' && !aside.tracks.length">
         <m3e-loading-indicator class="size-12"></m3e-loading-indicator>
         <p>Đang tải danh sách…</p>
       </div>
+      <p class="text-sm text-muted" x-show="aside.group === 'removed'">File vẫn còn trên ổ. Bài xoá được giữ trong thư mục .trash 30 ngày.</p>
       <p class="py-6 text-center text-muted" x-show="loading !== 'aside' && !asideMatches().length">Không có bài nào.</p>
       <div class="segmented">
         <template x-for="t in asideMatches().slice(0, 200)" :key="t.id">
@@ -304,8 +307,9 @@
               <p class="text-xs break-words text-muted" x-show="t.error" x-text="t.error"></p>
             </div>
             <div class="flex flex-none flex-col items-end gap-1 sm:flex-row">
-              <m3e-button variant="text" size="extra-small" @click="findOther(t)">Tìm bản khác</m3e-button>
-              <m3e-button variant="tonal" size="extra-small" :disabled="loading === 'aside'" @click="retryAside([t.id])">Tải lại</m3e-button>
+              <m3e-button variant="text" size="extra-small" x-show="aside.group !== 'removed'" @click="findOther(t)">Tìm bản khác</m3e-button>
+              <m3e-button variant="tonal" size="extra-small" x-show="aside.group !== 'removed'" :disabled="loading === 'aside'" @click="retryAside([t.id])">Tải lại</m3e-button>
+              <m3e-button variant="tonal" size="extra-small" x-show="aside.group === 'removed'" :disabled="loading === 'aside'" @click="deleteAside([t.id])">Xoá</m3e-button>
             </div>
           </div>
         </template>
@@ -314,7 +318,9 @@
     </div>
     <div slot="actions" end>
       <m3e-button variant="text" @click="$refs.aside.hide()">Đóng</m3e-button>
-      <m3e-button variant="filled" :disabled="loading === 'aside' || !asideMatches().length" @click="retryAside(asideMatches().map((t) => t.id))">
+      <m3e-button variant="filled" x-show="aside.group === 'removed'" :disabled="loading === 'aside' || !asideMatches().length" @click="deleteAside(asideMatches().map((t) => t.id))">
+        <span x-text="`Xoá ${asideMatches().length} bài`"></span></m3e-button>
+      <m3e-button variant="filled" x-show="aside.group !== 'removed'" :disabled="loading === 'aside' || !asideMatches().length" @click="retryAside(asideMatches().map((t) => t.id))">
         <span x-text="`Tải lại ${asideMatches().length} bài`"></span></m3e-button>
     </div>
   </m3e-dialog>
@@ -422,6 +428,10 @@
       <label class="flex cursor-pointer items-center justify-between gap-3">
         <span>Không tải bài trùng<span class="block text-xs text-muted">Cùng tên (bỏ qua "MV", "Official", "Audio"…) và lệch không quá 5 giây</span></span>
         <m3e-switch icons="selected" :checked="state.skipSimilar" @change="setSkipSimilar($event.target.checked)"></m3e-switch>
+      </label>
+      <label class="flex cursor-pointer items-center justify-between gap-3">
+        <span>Xoá bài đã bỏ khỏi playlist<span class="block text-xs text-muted" x-text="`Xoá khi đồng bộ, giữ trong .trash 30 ngày. Hiện có ${state.aside.removed || 0} bài như vậy.`"></span></span>
+        <m3e-switch icons="selected" :checked="state.deleteRemoved" @change="setDeleteRemoved($event.target.checked)"></m3e-switch>
       </label>
       <p class="text-sm">Cookies YouTube, cho playlist riêng tư hoặc khi bị đòi đăng nhập:
         <strong x-text="state.cookies ? 'đã có' : 'chưa có'"></strong></p>

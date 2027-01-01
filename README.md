@@ -26,7 +26,9 @@
 - Nhúng tag và ảnh bìa vào file; lưu kèm `.jpg`, `cover.jpg`, tuỳ chọn `.nfo` và `.info.json`.
 - Cắt đoạn quảng cáo, intro... bằng SponsorBlock.
 - Tiếp quản dữ liệu TubeSync cũ, **không tải lại** những bài đã có.
-- Không bao giờ tự xoá nhạc: bài bị gỡ khỏi playlist vẫn được giữ.
+- Xoá bài đã bỏ khỏi playlist khi đồng bộ (mặc định tắt, bật trong phần cài đặt). Chỉ xoá
+  khi lấy được đủ playlist hai lần liên tiếp và cả hai lần đều không có bài đó. File vào
+  thư mục `.trash` trong thư mục nhạc và được giữ 30 ngày.
 
 ## Giao diện
 
@@ -127,7 +129,7 @@ lưu trước.
 
 ### Không chuyển sang
 
-- Tự xoá bài cũ hoặc bài bị gỡ khỏi playlist.
+- Cài đặt tự xoá: bật lại trong phần cài đặt nếu cần. Không có tự xoá theo tuổi bài.
 - Nguồn video, đồng bộ Plex/Jellyfin.
 - Database MariaDB/PostgreSQL.
 - Cookie: tải lên lại trong phần cài đặt của giao diện.

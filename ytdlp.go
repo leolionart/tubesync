@@ -32,6 +32,7 @@ type Entry struct {
 
 type Listing struct {
 	Title      string  `json:"title"`
+	Count      int     `json:"playlist_count"` // 0 when YouTube does not say
 	Entries    []Entry `json:"entries"`
 	Thumbnails []struct {
 		URL    string `json:"url"`
@@ -115,7 +116,9 @@ func (y *YtDlp) List(ctx context.Context, url string) (Listing, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	var listing Listing
-	cmd, cleanup, err := y.command(ctx, "--flat-playlist", "-J", "--", url)
+	cmd, cleanup, err := y.command(ctx, "--flat-playlist", "-J",
+		// otherwise a cut off list is only worth a warning
+		"--extractor-args", "youtube:raise_incomplete_data", "--", url)
 	defer cleanup()
 	if err != nil {
 		return listing, err

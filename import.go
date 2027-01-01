@@ -186,7 +186,7 @@ func importOptions(s record, warnings *[]string) (key string, o Options) {
 		*warnings = append(*warnings, "Nguồn cũ không nhúng đủ tag/cover. Bài mới sẽ được nhúng, bài cũ dùng nút \"Bổ sung cover\".")
 	}
 	if s.is("delete_old_media") || s.is("delete_removed_media") {
-		*warnings = append(*warnings, "Nguồn cũ có tự xoá file. App này không tự xoá gì trên ổ.")
+		*warnings = append(*warnings, "Nguồn cũ có tự xoá file. App này mặc định không tự xoá, bật trong Cài đặt nếu cần.")
 	}
 	return key, o
 }

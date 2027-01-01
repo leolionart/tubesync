@@ -93,6 +93,7 @@ type playlistState struct {
 	Removed  int            `json:"removed"`
 	Scanning bool           `json:"scanning"`
 	Queued   bool           `json:"queued"`
+	Notice   string         `json:"notice"`
 }
 
 type trackSummary struct {
@@ -149,7 +150,7 @@ func (s *Server) state() (map[string]any, error) {
 		for status, n := range c {
 			total[status] += n
 		}
-		list = append(list, playlistState{p, c, removed[p.ID], e.scanning == p.ID, slices.Contains(e.scans, p.ID)})
+		list = append(list, playlistState{p, c, removed[p.ID], e.scanning == p.ID, slices.Contains(e.scans, p.ID), e.notices[p.ID]})
 	}
 	job := e.job
 	e.mu.Unlock()
@@ -178,7 +179,7 @@ func (s *Server) state() (map[string]any, error) {
 	cookies, _ := os.Stat(e.yt.Cookies)
 	_, dbErr := os.Stat(s.tubesyncDB)
 	return map[string]any{
-		"paused": e.Paused(), "skipSimilar": e.SkipSimilar(), "concurrency": e.Concurrency(), "ytdlp": s.ytVersion,
+		"paused": e.Paused(), "skipSimilar": e.SkipSimilar(), "deleteRemoved": e.DeleteRemoved(), "concurrency": e.Concurrency(), "ytdlp": s.ytVersion,
 		"cookies": cookies != nil, "tubesync": dbErr == nil, "counts": total, "aside": aside,
 		"playlists": list, "active": active, "job": job, "recent": recent, "errors": failures,
 	}, nil
@@ -327,6 +328,21 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/tracks/{id}/retry", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, ok, e.Retry(pathID(r)))
 	})
+	mux.HandleFunc("POST /api/tracks/delete", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			IDs []int64 `json:"ids"`
+		}
+		err := body(r, &input)
+		deleted := 0
+		for _, id := range input.IDs {
+			if err == nil {
+				if err = e.DeleteTrack(id); err == nil {
+					deleted++
+				}
+			}
+		}
+		reply(w, map[string]int{"deleted": deleted}, err)
+	})
 	mux.HandleFunc("GET /api/tracks/{id}/alternatives", func(w http.ResponseWriter, r *http.Request) {
 		t, err := e.store.Track(pathID(r))
 		var list []Alternative
@@ -350,9 +366,10 @@ func (s *Server) handler() http.Handler {
 	})
 	mux.HandleFunc("PUT /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			Paused      *bool `json:"paused"`
-			Concurrency *int  `json:"concurrency"`
-			SkipSimilar *bool `json:"skipSimilar"`
+			Paused        *bool `json:"paused"`
+			Concurrency   *int  `json:"concurrency"`
+			SkipSimilar   *bool `json:"skipSimilar"`
+			DeleteRemoved *bool `json:"deleteRemoved"`
 		}
 		err := body(r, &input)
 		if err == nil && input.Paused != nil {
@@ -371,6 +388,13 @@ func (s *Server) handler() http.Handler {
 				value = "1"
 			}
 			err = e.store.SetSetting("skipSimilar", value)
+		}
+		if err == nil && input.DeleteRemoved != nil {
+			value := "0"
+			if *input.DeleteRemoved {
+				value = "1"
+			}
+			err = e.store.SetSetting("deleteRemoved", value)
 		}
 		e.Wake()
 		reply(w, ok, err)

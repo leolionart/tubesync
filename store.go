@@ -244,6 +244,11 @@ func scanTrack(row interface{ Scan(...any) error }) (Track, error) {
 	return t, err
 }
 
+func (s *Store) DeleteTrack(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM tracks WHERE id=?`, id)
+	return err
+}
+
 func (s *Store) Track(id int64) (Track, error) {
 	return scanTrack(s.db.QueryRow(`SELECT `+trackColumns+` FROM tracks WHERE id=?`, id))
 }
@@ -287,6 +292,7 @@ var asideGroups = map[string]string{
 	"filtered":    `status='filtered' AND removed=0`,
 	"unavailable": `status='unavailable' AND removed=0`,
 	"missing":     `status='done' AND error<>'' AND removed=0`, // the file is gone
+	"removed":     `status='done' AND file<>'' AND removed=1`,  // taken out of the playlist
 }
 
 func (s *Store) AsideCounts() (map[string]int, error) {

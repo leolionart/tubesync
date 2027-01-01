@@ -24,6 +24,7 @@ document.addEventListener('alpine:init', () => {
     asideGroups: [
       { key: 'skipped', label: 'Bỏ qua' }, { key: 'duplicate', label: 'Trùng' }, { key: 'missing', label: 'Thiếu file' },
       { key: 'filtered', label: 'Bị lọc' }, { key: 'unavailable', label: 'Mất trên YouTube' },
+      { key: 'removed', label: 'Đã bỏ khỏi playlist' },
     ],
     flags: [
       { key: 'download', label: 'Tự tải bài mới' }, { key: 'embedMetadata', label: 'Nhúng tag' },
@@ -89,6 +90,7 @@ document.addEventListener('alpine:init', () => {
     async setPaused(paused) { await this.call('PUT', 'api/settings', { paused }); },
     async setConcurrency(value) { await this.call('PUT', 'api/settings', { concurrency: Number(value) }); },
     async setSkipSimilar(skipSimilar) { await this.call('PUT', 'api/settings', { skipSimilar }); },
+    async setDeleteRemoved(deleteRemoved) { await this.call('PUT', 'api/settings', { deleteRemoved }); },
     async retry(id) { if (await this.call('POST', `api/tracks/${id}/retry`)) this.reload('Đã đưa vào hàng đợi'); },
     async skip(id) { if (await this.call('POST', `api/tracks/${id}/skip`)) this.reload('Đã bỏ qua'); },
     async retryAll() {
@@ -140,6 +142,15 @@ document.addEventListener('alpine:init', () => {
       const result = await this.call('POST', 'api/tracks/retry', { ids });
       this.loading = '';
       if (result) this.say(`Đã đưa ${result.queued} bài vào hàng đợi${result.refused ? `. Còn lại: ${result.refused}` : ''}`, !!result.refused);
+      await this.loadAside();
+    },
+
+    async deleteAside(ids) {
+      if (!ids.length || this.loading) return;
+      this.loading = 'aside';
+      const result = await this.call('POST', 'api/tracks/delete', { ids });
+      this.loading = '';
+      if (result) this.say(`Đã chuyển ${result.deleted} bài vào thùng rác`);
       await this.loadAside();
     },
 

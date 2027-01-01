@@ -50,6 +50,7 @@ type Engine struct {
 	active   map[int64]*Active
 	scans    []int64 // waiting to be listed
 	scanning int64
+	notices  map[int64]string // what the last scan of a playlist has to say
 	job      Job
 
 	wake     chan struct{}
@@ -63,6 +64,7 @@ func newEngine(store *Store, yt *YtDlp, downloads string) *Engine {
 		store: store, yt: yt, downloads: downloads,
 		thumbHost: "https://i.ytimg.com",
 		active:    map[int64]*Active{},
+		notices:   map[int64]string{},
 		wake:      make(chan struct{}, 3),
 		scanWake:  make(chan struct{}, 1),
 		ctx:       context.Background(),
@@ -109,6 +111,7 @@ func (e *Engine) scheduler() {
 		if err != nil {
 			log.Print("scheduler: ", err)
 		}
+		e.emptyTrash(time.Now())
 		now := time.Now().Unix()
 		for _, p := range playlists {
 			if p.Options.Interval > 0 && now-p.LastSync >= int64(p.Options.Interval)*60 {
@@ -207,6 +210,16 @@ func (e *Engine) Scan(ctx context.Context, id int64) error {
 	if saveErr := e.store.SavePlaylist(p); saveErr != nil {
 		return saveErr
 	}
+	if err == nil {
+		notice, pruneErr := e.prune(ctx, p, listing)
+		if pruneErr != nil {
+			log.Printf("deleting removed songs of %s: %v", p.Name, pruneErr)
+			notice = "Chưa xoá được bài đã bỏ: " + pruneErr.Error()
+		}
+		e.mu.Lock()
+		e.notices[p.ID] = notice
+		e.mu.Unlock()
+	}
 	e.Wake()
 	if err == nil && p.Options.FolderArt {
 		e.folderArt(ctx, p, listing)
@@ -289,7 +302,7 @@ func (e *Engine) apply(p *Playlist, listing Listing) error {
 		}
 	}
 	for videoID, t := range known {
-		if !seen[videoID] && !t.Removed {
+		if !seen[videoID] && !t.Removed && listing.complete() {
 			t.Removed = true
 			if err := e.store.SaveTrack(&t); err != nil {
 				return err
